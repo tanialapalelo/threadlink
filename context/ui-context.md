@@ -44,7 +44,11 @@ NativeWind (Tailwind CSS syntax) plus custom-built components, shared where feas
 
 - **Mobile navigation**: bottom tab bar with three tabs: Feed, Bookmarks, Profile/Pair settings. No floating action button; sharing a link happens via the OS share sheet (Invariant 7 in architecture.md) or a compose action inside the Feed tab, not a persistent FAB.
 - **Modals / short actions**: bottom sheet (drag handle, dismissible), used for adding a sender or receiver note and for pasting a link manually. Reserved for short, single-purpose actions; not used for multi-step flows.
-- **Feed card layout**: sender's avatar (ringed in their person color) + name + relative timestamp on top; content thumbnail; title below the thumbnail; sender/receiver note beneath the title, rendered in the note author's person color.
+- **Feed card layout**: sender's avatar (ringed in their person color) + name + relative timestamp on top; content thumbnail; title below the thumbnail; sender/receiver note beneath the title, rendered in the note author's person color. Same card shape on mobile and web.
+- **Tag filters** (Bookmarks): row of pill-shaped chips above the list ("Semua" plus one per tag). Active chip is solid `person-a` fill with white text; inactive chips are white with a `border` outline and `text-muted` label. Same pattern on mobile and web.
+- **Web navigation**: persistent left sidebar (220px, white surface, right `border`), replacing mobile's bottom tab bar. Same three destinations as mobile (Feed, Bookmarks, Profile/Pair settings). The active item gets a light terracotta background tint (`#FBF0E9`) with terracotta text/icon, not just bold or an underline.
+- **Web content column**: single centered column capped at 420px max-width, inside the space next to the sidebar. Web does not spread content edge-to-edge or use a multi-column grid; it keeps the same single-column list density as mobile.
+- **Web modals / short actions**: centered modal over a dark scrim (`rgba(26,26,26,0.35)`), used for the same short single-purpose actions mobile handles with a bottom sheet (adding a link, sender/receiver notes). Web has no natural "bottom" edge affordance like a phone does, so the equivalent short-action pattern is a centered dialog instead of a bottom sheet.
 - **Empty states**: not yet designed, revisit when the Feed screen is actually built, since the right empty state depends on onboarding flow details not yet specced.
 
 ## Icon library
