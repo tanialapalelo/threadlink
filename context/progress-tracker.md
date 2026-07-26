@@ -1,16 +1,15 @@
 # Progress Tracker
 
 ## Current Phase
-UI design system fully documented for both mobile and web. Web's scope changed from read-only to full write parity with mobile (decided 2026-07-08); the security design for that expanded write surface (decided 2026-07-09) and the monorepo skeleton design (decided 2026-07-09, including the chi router choice) are both written up and approved, but neither has an implementation plan or any actual code yet. No app code exists in the repo at all yet, only `context/` docs and `docs/superpowers/specs/`.
+Monorepo skeleton implemented for web and API: `apps/web` (Next.js) and `apps/api` (Go + chi) are both scaffolded, independently runnable/buildable, no ThreadLink-specific screens or endpoints yet. Local Postgres runs via `docker-compose.yml`. `apps/mobile` (Expo) is deliberately deferred, a collaborator will scaffold it when they start that work (see Task 3 status note in `docs/superpowers/plans/2026-07-18-monorepo-skeleton.md`). The web write CSRF/session design is now unblocked.
 
 ## Active Plan
-None yet. Two approved designs are waiting on superpowers:writing-plans:
-1. Monorepo skeleton (`docs/superpowers/specs/2026-07-09-monorepo-skeleton-design.md`): apps/web (Next.js), apps/mobile (Expo placeholder), apps/api (Go + chi), each independently scaffolded, no workspace tooling yet. This is a prerequisite for the item below, since there is nowhere yet to attach CSRF/session middleware code.
-2. Web write CSRF/session design (`docs/superpowers/specs/2026-07-09-web-write-auth-csrf-session-design.md`): approved but blocked on (1) existing first, since it modifies `apps/api` auth handlers and `apps/web` client code that don't exist yet.
+`docs/superpowers/plans/2026-07-18-monorepo-skeleton.md`, effectively complete: Tasks 1, 2, 4, and 5 done; Task 3 (apps/mobile) intentionally deferred, not abandoned.
 
 ## Last Completed Unit
-Monorepo skeleton design decided: `chi` chosen as the Go router (over plain `net/http` and `echo`) because Invariant 8's shared pair-membership middleware and the CSRF/session design's auth middleware both need `chi`'s middleware-chaining ergonomics. Workspace tooling (npm/pnpm workspaces, Turborepo, a `packages/` dir) deliberately deferred until `apps/mobile` has real code to share, per YAGNI; each app is scaffolded fully independently for now. Documented in `docs/superpowers/specs/2026-07-09-monorepo-skeleton-design.md`; `context/architecture.md` (Stack table) and `context/code-standards.md` (stale "Supabase" reference) updated to match.
+Monorepo skeleton scaffold: `apps/web` via `create-next-app` (App Router, TypeScript, Tailwind, ESLint), `apps/api` as a standalone Go module with a `chi` router serving `GET /health` (verified: builds clean, returns `200`), `docker-compose.yml` running Postgres 16 locally. Each app independently buildable; no shared workspace tooling, per the monorepo skeleton design. Documented in `docs/superpowers/plans/2026-07-18-monorepo-skeleton.md`.
 
 ## Next Up
-1. superpowers:writing-plans for the monorepo skeleton (scaffold apps/web, apps/mobile, apps/api, docker-compose.yml, .env.example files), then implement it.
-2. Once the skeleton exists, superpowers:writing-plans for the web write CSRF/session design, then implement it, before any web write endpoint ships (per Invariant 2).
+1. superpowers:writing-plans for the web write CSRF/session design (`docs/superpowers/specs/2026-07-09-web-write-auth-csrf-session-design.md`), now unblocked since apps/api and apps/web exist. Must be implemented before any web write endpoint ships (per Invariant 2).
+2. First real ThreadLink screens/endpoints (pair creation/invite is the natural starting feature per the core user flow in context/project-overview.md), once auth exists.
+3. apps/mobile scaffold, whenever the collaborator who owns it starts that work (Task 3 of the monorepo skeleton plan, steps documented and ready to run as-is).
