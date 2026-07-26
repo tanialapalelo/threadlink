@@ -11,3 +11,4 @@ out/
 dist/
 build/
 .superpowers/
+apps/api/bin/
