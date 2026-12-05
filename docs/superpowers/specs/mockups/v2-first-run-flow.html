@@ -1,0 +1,89 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Instrument+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  .grid5 { display:grid; grid-template-columns:repeat(auto-fit,minmax(236px,1fr)); gap:22px 16px; }
+  .col { min-width:0; }
+  .lab { font-size:12px; color:#6b665c; margin:0 0 8px; text-align:center; }
+  .P { --bg:#F6F4EF; --line:#E4E0D6; --ink:#201D18; --mut:#7B7468; --me:#B4532A; --ardi:#5E7A55;
+       width:236px; height:496px; margin:0 auto; border-radius:28px; border:1px solid #d8d4cc; background:var(--bg); color:var(--ink);
+       font-family:'Instrument Sans',system-ui,sans-serif; position:relative; overflow:hidden; font-size:12px; }
+  .P .serif, .P h4 { font-family:Fraunces,Georgia,serif; }
+  .P .pad { padding:46px 20px 0; }
+  .P h4 { margin:0 0 8px; font-weight:500; font-size:23px; line-height:1.15; letter-spacing:-.01em; }
+  .P p { margin:0; color:var(--mut); line-height:1.45; }
+  .P .step { font-size:10.5px; color:var(--mut); margin-bottom:14px; }
+  .P .btn { display:flex; align-items:center; justify-content:center; height:40px; border-radius:8px; font-weight:500; font-size:12.5px; border:1px solid var(--line); background:#fff; }
+  .P .btn.dark { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .P .field { height:40px; border-radius:8px; background:#fff; border:1px solid var(--line); display:flex; align-items:center; padding:0 11px; color:var(--ink); }
+  .P .fl { font-size:10.5px; color:var(--mut); margin:14px 0 5px; }
+  .P .bot { position:absolute; left:20px; right:20px; bottom:22px; display:grid; gap:8px; }
+  .P .code { font:500 22px/1 Fraunces,Georgia,serif; letter-spacing:.08em; margin:6px 0 2px; }
+  .P .url { font-size:11px; color:var(--mut); word-break:break-all; }
+  .P .box { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:16px; }
+  .P .sheet { position:absolute; left:0; right:0; bottom:0; height:340px; background:var(--bg); border-radius:18px 18px 0 0; border-top:1px solid var(--line); box-shadow:0 -8px 24px rgba(32,29,24,.12); padding:10px 18px 0; }
+  .P .grab { width:34px; height:4px; border-radius:2px; background:#cfc9bb; margin:0 auto 14px; }
+  .P .scrim { position:absolute; inset:0; background:rgba(32,29,24,.28); }
+  .P .prev { display:flex; gap:9px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .P .prev .th { width:40px; height:40px; border-radius:4px; background:#2c3a44; flex:none; }
+  .P .prev b { font-weight:500; font-size:11.5px; line-height:1.25; display:block; }
+  .P .prev small { font-size:10px; color:var(--mut); }
+  .P .note { height:70px; border-radius:8px; background:#fff; border:1px solid var(--line); border-left:2px solid var(--me); padding:9px 11px; font:400 13px/1.35 Fraunces,Georgia,serif; }
+  .P .paste { position:absolute; left:12px; right:12px; bottom:56px; height:36px; border-radius:8px; background:#fff; border:1px solid var(--line); color:#9a9488; display:flex; align-items:center; padding:0 11px; }
+  .P .tabbar { position:absolute; left:0; right:0; bottom:0; height:46px; border-top:1px solid var(--line); display:flex; justify-content:space-around; align-items:center; font-size:10.5px; color:var(--mut); }
+  .P .mark { font:500 17px Fraunces,Georgia,serif; margin-bottom:56px; }
+</style>
+
+<h2>Pertama kali dan menambah link</h2>
+<p class="subtitle">Tiga langkah sampai bisa kirim link: masuk, beri nama ruang, undang pasangan. Lalu menambah link lewat lembar yang naik dari bawah (di desktop jadi dialog di tengah, seperti keputusan sebelumnya).</p>
+
+<div class="grid5">
+
+  <div class="col"><p class="lab">1. Sign in</p>
+    <div class="P"><div class="pad">
+      <div class="mark">ThreadLink</div>
+      <h4>A shared inbox for the links you send each other</h4>
+      <p style="margin-top:6px">Just the two of you. Send something, add a note, find it again later.</p>
+      <div class="bot">
+        <div class="btn dark">Continue with Apple</div>
+        <div class="btn">Continue with Google</div>
+      </div></div></div></div>
+
+  <div class="col"><p class="lab">2. Name your space</p>
+    <div class="P"><div class="pad">
+      <div class="step">Step 2 of 3</div>
+      <h4>Name your space</h4>
+      <p>Only the two of you will see it. You can change it later.</p>
+      <div class="fl">Space name</div>
+      <div class="field">You &amp; Ardi</div>
+      <div class="bot"><div class="btn dark">Continue</div></div></div></div></div>
+
+  <div class="col"><p class="lab">3. Invite</p>
+    <div class="P"><div class="pad">
+      <div class="step">Step 3 of 3</div>
+      <h4>Invite your person</h4>
+      <p>Send them this link, or give them the code. They join as soon as they open it.</p>
+      <div class="box"><div class="url">threadlink.madebytl.com/join/K7QF29</div>
+        <div class="fl" style="margin-top:12px">Or enter this code</div>
+        <div class="code">K7QF 29</div></div>
+      <div class="bot"><div class="btn dark">Share invite</div><div class="btn">Copy link</div></div></div></div></div>
+
+  <div class="col"><p class="lab">4. Empty feed</p>
+    <div class="P"><div class="pad" style="padding-top:40px">
+      <h4>You &amp; Ardi</h4>
+      <p style="margin-top:70px;font-family:Fraunces,Georgia,serif;font-size:15px;color:var(--ink)">Nothing here yet</p>
+      <p style="margin-top:4px">Paste a link below, or share one from any app. Ardi gets a notification with your note.</p></div>
+      <div class="paste">Paste a link</div>
+      <div class="tabbar"><span>Feed</span><span>Saved</span><span>Pair</span></div></div></div>
+
+  <div class="col"><p class="lab">5. Add a link</p>
+    <div class="P"><div class="pad" style="padding-top:40px"><h4>You &amp; Ardi</h4></div>
+      <div class="scrim"></div>
+      <div class="sheet"><div class="grab"></div>
+        <div class="prev"><div class="th"></div><div><b>Kyoto in November, a slow itinerary</b><small>kyotojournal.com</small></div></div>
+        <div class="fl">Note for Ardi, optional</div>
+        <div class="note">for our trip? the Arashiyama section</div>
+        <div class="fl">Tags</div>
+        <div class="field" style="color:var(--mut)">travel, kyoto</div>
+        <div class="bot" style="bottom:16px;left:18px;right:18px"><div class="btn dark">Send</div></div></div></div></div>
+
+</div>
