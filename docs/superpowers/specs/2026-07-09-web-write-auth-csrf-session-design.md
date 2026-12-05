@@ -35,13 +35,15 @@ The mobile app is unaffected. It has no cookie-based flow (Expo SecureStore + Be
 
 This design assumes the web app and the Go API share a registrable domain (site) via different subdomains, for example `app.threadlink.app` and `api.threadlink.app` (exact subdomains deferred to deploy time, matching how the database provider is deferred in `architecture.md`). `SameSite=Strict` cookies are sent between subdomains of the same site, so this assumption is what makes Approach C's first layer work. If the web and API domains ever end up on genuinely unrelated domains (not subdomains of one registrable domain), this assumption must be revisited, since `SameSite=Strict` would then block the cookie entirely and a different mechanism would be needed.
 
+**Update 2026-12-05:** the deployment is now a single host, `threadlink.madebytl.com`, with Caddy routing `/api/*` to the Go API (prefix stripped) and everything else to Next.js. Web and API share an origin, which satisfies the assumption above. Two consequences for the cookie below: `Path` is `/api/auth/refresh` (the path the browser sees), and `Domain` is **not set** (host-only cookie), so it is not sent to other `*.madebytl.com` subdomains. Because those sibling subdomains are same-site under `SameSite=Strict`, the custom header requirement below is the layer that blocks them; do not drop it. See `context/architecture.md` Deployment.
+
 ## Refresh token cookie
 
 - `httpOnly`: not readable by JavaScript, mitigates token theft via XSS.
 - `Secure`: only sent over HTTPS, consistent with Invariant 13.
 - `SameSite=Strict`: not sent on any cross-site request, including top-level navigations from another site.
-- `Path=/auth/refresh`: the cookie is only attached to requests to the refresh endpoint, not to every API call, narrowing the endpoints that need to reason about it to logout as well (logout clears it explicitly rather than relying on the browser to send it).
-- `Domain`: scoped to the shared registrable domain (see Deployment assumption above) so it's usable across the web app's and API's subdomains.
+- `Path=/api/auth/refresh` (originally `/auth/refresh`, changed 2026-12-05 for the `/api` proxy prefix): the cookie is only attached to requests to the refresh endpoint, not to every API call, narrowing the endpoints that need to reason about it to logout as well (logout clears it explicitly rather than relying on the browser to send it).
+- `Domain`: not set (host-only cookie, changed 2026-12-05). Web and API now share one host, so no cross-subdomain scoping is needed, and omitting it keeps the cookie away from sibling `*.madebytl.com` subdomains.
 
 ## CSRF header requirement
 
