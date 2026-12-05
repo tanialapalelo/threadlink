@@ -1,56 +1,57 @@
 # ThreadLink: UI Context
 
-Status: Decided during a brainstorming session on 2026-07-08 (see `docs/superpowers/specs/2026-07-08-ui-design-system-design.md` for the full rationale and options considered). Mood direction: Clean & Minimal as the base, with warmth introduced through accent color rather than an overall "romantic" theme, so the app reads as a shared utility both couples and creative collaborators are comfortable in.
+Status: Redesigned 2026-12-05 (v2, approved). Full rationale, mockups and open items are in `docs/superpowers/specs/2026-12-05-ui-design-v2-design.md`; reference mockups are in `docs/superpowers/specs/mockups/v2-*.html`. This replaces the 2026-07-08 system (Inter, 700 headlines, white cards, pill buttons, 420px web column). One design serves web now and mobile later, through shared tokens.
+
+Character: calm, exact, a little warm. A utility for two people, not a romance app. Notes (the sender's context) are the most prominent content; everything else stays quiet.
 
 ## Color tokens
 
-| Token | Hex | Usage |
+| Token | Value | Use |
 |---|---|---|
-| `bg` | `#FAFAF8` | App background (warm off-white, not stark white) |
-| `surface` | `#FFFFFF` | Cards, sheets, elevated surfaces |
-| `border` | `#EFEFEF` | Card borders, dividers |
-| `text` | `#1A1A1A` | Primary text |
-| `text-muted` | `#8A8578` | Secondary text, timestamps, metadata (warm gray, not cool gray) |
-| `person-a` | `#C4703F` | Terracotta. Default accent color for the first/inviting member of a pair; used for their avatar ring, their notes, and as the app's default accent (buttons, links, active states) before a second member joins |
-| `person-b` | `#7A8B69` | Sage green. Assigned to the second member of a pair on join, for their avatar ring and their notes |
+| `bg` | `#F6F4EF` | App background (warm neutral) |
+| `surface` | `#FFFFFF` | Inputs, preview box, fields inside sheets |
+| `line` | `#E4E0D6` | Hairlines between rows, around inputs |
+| `ink` | `#201D18` | Primary text, primary button fill |
+| `muted` | `#7B7468` | Secondary text, timestamps, metadata |
+| `person-first` | `#B4532A` | Terracotta, first member of a pair (the creator) |
+| `person-second` | `#5E7A55` | Sage, second member |
 
-Per-person colors exist because notes are attributed by color per Invariant/feature spec (sender vs. receiver notes). Every pair has exactly two members (architecture.md Invariant 1), so exactly two person colors are needed, not a larger rotating palette.
+Person colors are assigned by role, not by name, and are used only for non-text marks (2px rule beside a note, unseen dot, avatar ring) because contrast against `bg` is about 4.3 to 4.5 to 1. Note text itself is `ink`. Light theme only in v1.
 
 ## Typography
 
-Typeface: Inter (system sans-serif fallback: `-apple-system`, `Helvetica Neue`, `Arial`, sans-serif).
+- Fraunces (400, 500): space name, screen titles, link title in the detail pane, all notes.
+- Instrument Sans (400, 500): everything else.
+- No 700 weights, no all caps, sentence case. Indicative scale at real size: headline 28/32, note 18/24 (list rows 16/22), title 15 to 16 / 500, body 15, caption 13.
+- Self-hosted via `next/font` on web, `expo-font` on mobile.
 
-| Style | Size / Weight | Usage |
-|---|---|---|
-| Headline | 24px / 700 | Screen titles |
-| Title | 17px / 600 | Card titles, link titles |
-| Body | 15px / 400 | Body text, notes |
-| Caption | 13px / 400 | Timestamps, metadata, secondary labels (use `text-muted`) |
+## Shape, depth, spacing, icons
 
-## Border radius scale
+- Radius: 6 small controls, 8 inputs and buttons, 20 top of a bottom sheet, 12 desktop frame. No pill buttons and no cards: structure comes from hairlines.
+- Only shadow: the bottom sheet (neutral, soft). Dialog scrim `rgba(32,29,24,0.35)` on desktop.
+- 4px spacing grid. Rows at least 56px tall.
+- Icons: Lucide, 1.5 stroke, color follows its text role.
 
-| Token | Value | Usage |
-|---|---|---|
-| `sm` | 8px | Small elements: thumbnails, inputs |
-| `md` | 12px | Cards, bottom sheets |
-| `lg` | 16px | Larger containers, modals |
-| `pill` | 999px | Buttons, tags, chips |
+## Components and layout
 
-## Component library
+- Feed row: meta line (sender, relative time), sender note in serif with a 2px person-color rule (two-line clamp), then thumbnail + title + domain. Unseen dot at the left edge until the recipient opens the detail.
+- Header: space name in serif, "N unseen" at the right. Segments: All, Unseen, Saved, Tags. A "Paste a link" field is always visible under the list; the app never reads the clipboard by itself.
+- Mobile (below 900px, including web on a phone): single column, bottom tab bar (Feed, Saved, Pair), no floating button, full-screen link detail, bottom sheet for adding a link.
+- Desktop (900px and up): three panes: navigation rail, feed list, detail pane (large thumbnail, title, domain, shared by, "Open in <app>", Save, Add tag, notes, field for your own note). Adding a link is a centered dialog.
+- First run is at most three steps: sign in (Google only in v1), name the space (optional), invite. Invites are accepted on the web at `/join/<code>`.
 
-NativeWind (Tailwind CSS syntax) plus custom-built components, shared where feasible between the Expo (React Native) mobile app and the Next.js web app. No third-party component kit (for example Tamagui or gluestack-ui): custom components give full control over the tokens above and keep both platforms visually identical without adopting another library's defaults.
+## Copy
 
-## Layout patterns
+English first, all strings in one message file (`en.json`) referenced by key, so Indonesian can be added later. Plain and specific: no exclamation marks, no greeting headlines, no emoji, no hype words, no unverifiable claims, no trailing periods on labels and buttons, sentence case.
 
-- **Mobile navigation**: bottom tab bar with three tabs: Feed, Bookmarks, Profile/Pair settings. No floating action button; sharing a link happens via the OS share sheet (Invariant 7 in architecture.md) or a compose action inside the Feed tab, not a persistent FAB.
-- **Modals / short actions**: bottom sheet (drag handle, dismissible), used for adding a sender or receiver note and for pasting a link manually. Reserved for short, single-purpose actions; not used for multi-step flows.
-- **Feed card layout**: sender's avatar (ringed in their person color) + name + relative timestamp on top; content thumbnail; title below the thumbnail; sender/receiver note beneath the title, rendered in the note author's person color. Same card shape on mobile and web.
-- **Tag filters** (Bookmarks): row of pill-shaped chips above the list ("Semua" plus one per tag). Active chip is solid `person-a` fill with white text; inactive chips are white with a `border` outline and `text-muted` label. Same pattern on mobile and web.
-- **Web navigation**: persistent left sidebar (220px, white surface, right `border`), replacing mobile's bottom tab bar. Same three destinations as mobile (Feed, Bookmarks, Profile/Pair settings). The active item gets a light terracotta background tint (`#FBF0E9`) with terracotta text/icon, not just bold or an underline.
-- **Web content column**: single centered column capped at 420px max-width, inside the space next to the sidebar. Web does not spread content edge-to-edge or use a multi-column grid; it keeps the same single-column list density as mobile.
-- **Web modals / short actions**: centered modal over a dark scrim (`rgba(26,26,26,0.35)`), used for the same short single-purpose actions mobile handles with a bottom sheet (adding a link, sender/receiver notes). Web has no natural "bottom" edge affordance like a phone does, so the equivalent short-action pattern is a centered dialog instead of a bottom sheet.
-- **Empty states**: not yet designed, revisit when the Feed screen is actually built, since the right empty state depends on onboarding flow details not yet specced.
+## Component library and tokens
 
-## Icon library
+NativeWind (Tailwind syntax) with custom components on mobile, Tailwind v4 on web, no third-party kit. Tokens are defined once in `packages/design-tokens/tokens.json`, and a small Node script generates a CSS file for web and a theme object for Expo. Web and mobile share tokens and API types, not necessarily components.
 
-Lucide (`lucide-react-native` on mobile, `lucide-react` on web): single icon set from one source library, kept visually consistent across platforms, actively maintained.
+## Not designed yet
+
+Search (proposed: magnifier in the feed header), sender and content-type filters, Saved view, tag management, Pair settings, notification preferences, mobile link detail as its own screen, error and loading states. Each gets a short design addendum before its feature is built.
+
+## Follow-up
+
+After the main screens are built, run one `unslop` audit pass against this document.
