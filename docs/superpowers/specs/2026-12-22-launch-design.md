@@ -1,7 +1,7 @@
 # ThreadLink launch design (web + API, built with a software factory)
 
 Date: 2026-12-22
-Status: Draft, waiting for the maintainer's approval
+Status: Approved by the maintainer on 2026-12-22
 
 This spec takes ThreadLink from "sign-in is two-thirds built" to a public beta. It builds on the existing code; it is not a rewrite. Where it disagrees with an older document, this one wins, and ticket 01 updates the older document.
 
