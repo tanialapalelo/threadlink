@@ -59,5 +59,5 @@ func (h *Handler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 
 	setRefreshCookie(w, rawRefreshToken, expiresAt, h.CookieDomain)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(accessTokenResponse{AccessToken: accessToken})
+	_ = json.NewEncoder(w).Encode(accessTokenResponse{AccessToken: accessToken}) //nolint:gosec // G117: returning the access token is the purpose
 }

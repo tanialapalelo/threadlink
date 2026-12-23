@@ -1,0 +1,84 @@
+// Package server builds the API's routes and the behaviour they all share.
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+const healthTimeout = 2 * time.Second
+
+// Deps is what the routes need.
+type Deps struct {
+	DB      *sql.DB
+	Version string // the commit this build came from
+	Log     *slog.Logger
+}
+
+// New returns the API's handler. Paths have no /api prefix: the reverse proxy,
+// or Next.js during development, removes it.
+func New(d Deps) http.Handler {
+	r := chi.NewRouter()
+	r.Use(Recover(d.Log))
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		WriteError(w, http.StatusNotFound, "not_found", "There is nothing at this address.")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This address does not accept that method.")
+	})
+	r.Get("/health", health(d))
+	return r
+}
+
+func health(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+		defer cancel()
+
+		code, status, database := http.StatusOK, "ok", "up"
+		if err := d.DB.PingContext(ctx); err != nil {
+			d.Log.Warn("health: database does not answer", "error", err)
+			code, status, database = http.StatusServiceUnavailable, "degraded", "down"
+		}
+		writeJSON(w, code, map[string]string{"status": status, "database": database, "version": d.Version})
+	}
+}
+
+// Recover turns a panic into a plain 500 and logs the details.
+func Recover(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				v := recover()
+				if v == nil {
+					return
+				}
+				if v == http.ErrAbortHandler { //nolint:errorlint // a sentinel passed to panic, never wrapped
+					panic(v)
+				}
+				log.Error("panic", "value", v, "method", r.Method, "path", r.URL.Path, "stack", string(debug.Stack()))
+				WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on our side.")
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// WriteError sends the one error shape the API uses: a code for programs and a
+// sentence for people.
+func WriteError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // the client is gone if this fails
+}
