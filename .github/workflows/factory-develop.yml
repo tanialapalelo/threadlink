@@ -1,0 +1,252 @@
+name: Factory (Developer)
+
+# The maintainer adds the label `ready-for-agent` to an issue, or comments
+# `/develop` on it. One ticket at a time.
+#
+#   start    may it start? says so on the issue
+#   build    the agent works here, with a token that can only read, and hands
+#            over its commits as a file
+#   publish  a fresh machine checks the commits, then pushes them and opens the
+#            pull request as the factory's GitHub App. A pull request opened
+#            with the normal Actions token would not start CI.
+#   report   tells the issue how it went
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+# Every other label or comment, also a stranger's `/develop`, gets a group of its
+# own, so it can neither wait for a real run nor push one out of the queue.
+concurrency:
+  group: >-
+    ${{ (github.event.label.name == 'ready-for-agent' ||
+         (startsWith(github.event.comment.body, '/develop') &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
+        && 'factory-developer' || format('other-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  ISSUE: ${{ github.event.issue.number }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  start:
+    name: Start
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'ready-for-agent') ||
+      (github.event_name == 'issue_comment' &&
+       !github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/develop') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      go: ${{ steps.brakes.outputs.go }}
+      model: ${{ steps.brakes.outputs.model }}
+      branch: ${{ steps.names.outputs.branch }}
+      bot: ${{ steps.names.outputs.bot }}
+      bot_id: ${{ steps.names.outputs.bot_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: brakes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: .github/factory/scripts/brakes.sh
+      - name: Say why it did not start
+        if: steps.brakes.outputs.go == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ steps.brakes.outputs.reason }}
+        run: |
+          gh issue comment "$ISSUE" --body "The Developer did not start. $REASON To try again later, remove \`ready-for-agent\` and add it back."
+      - id: app
+        if: steps.brakes.outputs.go == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-metadata: read
+      - id: names
+        if: steps.brakes.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          {
+            echo "branch=agent/issue-$ISSUE-r$GITHUB_RUN_NUMBER"
+            echo "bot=${SLUG}[bot]"
+            echo "bot_id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Say that it started
+        if: steps.brakes.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODEL: ${{ steps.brakes.outputs.model }}
+        run: gh issue comment "$ISSUE" --body "The Developer started on this ticket with $MODEL. [Run]($RUN_URL)"
+
+  build:
+    name: Build
+    needs: start
+    if: needs.start.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: threadlink
+          POSTGRES_PASSWORD: threadlink
+          POSTGRES_DB: threadlink
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U threadlink"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    outputs:
+      answer: ${{ steps.claude.outputs.structured_output }}
+      base: ${{ steps.base.outputs.sha }}
+      commits: ${{ steps.bundle.outputs.commits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: base
+        env:
+          BRANCH: ${{ needs.start.outputs.branch }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git config core.hooksPath .githooks
+          git switch -c "$BRANCH"
+      - uses: ./.github/actions/setup-toolchain
+      - name: Fetch the ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/factory/scripts/fetch-ticket.sh "$ISSUE"
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          bot_name: ${{ needs.start.outputs.bot }}
+          bot_id: ${{ needs.start.outputs.bot_id }}
+          prompt: |
+            You are the Developer agent for ThreadLink. Follow .github/factory/developer.md exactly.
+            Ticket: #${{ github.event.issue.number }}, in .factory/issue.json.
+            You are on the branch ${{ needs.start.outputs.branch }}, cut from main. Commit there and do not push.
+          claude_args: |
+            --model ${{ needs.start.outputs.model }}
+            --max-turns 120
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make:*),Bash(go:*),Bash(gofmt:*),Bash(golangci-lint:*),Bash(npm:*),Bash(npx vitest:*),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(git mv:*),Bash(ls:*),Bash(mkdir:*)"
+            --disallowedTools "Bash(git push:*),Bash(gh:*)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["pr_title","pr_body"],"properties":{"pr_title":{"type":"string","maxLength":72},"pr_body":{"type":"string"}}}'
+      - name: Pack the commits
+        id: bundle
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          commits=$(git rev-list --count "$BASE..HEAD")
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          git status --short
+          if (( commits > 0 )); then git bundle create agent.bundle "$BASE..HEAD"; fi
+      - if: steps.bundle.outputs.commits != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-commits
+          path: agent.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Check and open the pull request
+    needs: [start, build]
+    if: needs.build.outputs.commits != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.pr.outputs.url }}
+    env:
+      BRANCH: ${{ needs.start.outputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-commits
+          path: ${{ runner.temp }}
+      - name: Check the commits
+        env:
+          BASE: ${{ needs.build.outputs.base }}
+        run: |
+          git fetch "$RUNNER_TEMP/agent.bundle" "HEAD:refs/heads/$BRANCH"
+          .github/factory/scripts/check-commits.sh "$BASE" "$BRANCH"
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - name: Push and open the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ANSWER: ${{ needs.build.outputs.answer }}
+          MODEL: ${{ needs.start.outputs.model }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+
+          title=$(jq -r '.pr_title // empty' <<< "${ANSWER:-null}")
+          if [[ -z "$title" ]]; then title=$(git log -1 --format=%s "$BRANCH"); fi
+          {
+            jq -r '.pr_body // "The Developer wrote no description."' <<< "${ANSWER:-null}"
+            if ! grep -qiE "(closes|fixes|resolves) #$ISSUE\b" <<< "$ANSWER"; then printf '\nCloses #%s\n' "$ISSUE"; fi
+            printf '\n---\n_Developer agent, %s, [run](%s)_\n' "$MODEL" "$RUN_URL"
+          } > "$RUNNER_TEMP/body.md"
+          url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md" --label agent-pr)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  report:
+    name: Report
+    needs: [start, build, publish]
+    if: always() && needs.start.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ needs.publish.outputs.url }}
+          ANSWER: ${{ needs.build.outputs.answer }}
+        run: |
+          blocked=$(jq -r '.pr_body // empty | select(startswith("BLOCKED"))' 2> /dev/null <<< "$ANSWER" || true)
+          if [[ -n "$URL" ]]; then
+            text="The Developer opened $URL. The checks run now; QA and the review follow when they pass."
+          elif [[ -n "$blocked" ]]; then
+            text="The Developer could not build this ticket and opened no pull request."$'\n\n'"$blocked"$'\n\n'"[Run]($RUN_URL)"
+          else
+            text="The Developer stopped without opening a pull request. The [run]($RUN_URL) shows why. To try again, remove \`ready-for-agent\` and add it back."
+          fi
+          gh issue comment "$ISSUE" --body "$text"
