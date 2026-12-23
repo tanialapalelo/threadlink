@@ -4,3 +4,5 @@ services:
   api:
     environment:
       APP_ENV: test
+      # QA cannot use Google: it signs in through POST /auth/test-login.
+      TEST_LOGIN: "true"

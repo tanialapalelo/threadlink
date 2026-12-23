@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"threadlink/api/internal/auth"
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/db"
 	"threadlink/api/internal/server"
@@ -64,9 +65,20 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
+	// Without a client ID, Google sign-in is off; config allows that only
+	// outside production.
+	var google auth.GoogleVerifier
+	if cfg.GoogleClientID != "" {
+		google = auth.NewGoogleVerifier(cfg.GoogleClientID)
+	}
+	authService := auth.NewService(auth.NewRepository(conn), []byte(cfg.JWTSigningKey), google)
+
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", cfg.Port),
-		Handler:           server.New(server.Deps{DB: conn, Version: version, Log: log}),
+		Addr: net.JoinHostPort("", cfg.Port),
+		Handler: server.New(server.Deps{
+			DB: conn, Version: version, Log: log,
+			Auth: auth.NewHandler(authService, cfg.TestLogin, log),
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -76,7 +88,8 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	log.Info("api started", "port", cfg.Port, "env", cfg.AppEnv, "version", version)
+	log.Info("api started", "port", cfg.Port, "env", cfg.AppEnv, "version", version,
+		"google_sign_in", google != nil, "test_login", cfg.TestLogin)
 
 	select {
 	case err := <-failed:
