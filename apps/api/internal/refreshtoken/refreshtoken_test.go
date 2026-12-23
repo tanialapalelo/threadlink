@@ -2,6 +2,7 @@ package refreshtoken_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -11,15 +12,15 @@ import (
 )
 
 func TestCreateFindRevoke(t *testing.T) {
-	tx := testdb.BeginTx(t)
+	conn := testdb.New(t)
 	ctx := context.Background()
 
-	u, err := user.NewRepository(tx).Create(ctx, "sub-1", "a@example.com", "Ada")
+	u, err := user.NewRepository(conn).Create(ctx, "sub-1", "a@example.com", "Ada")
 	if err != nil {
 		t.Fatalf("setup user: %v", err)
 	}
 
-	repo := refreshtoken.NewRepository(tx)
+	repo := refreshtoken.NewRepository(conn)
 	expiresAt := time.Now().Add(30 * 24 * time.Hour)
 
 	if err := repo.Create(ctx, u.ID, "hash-abc", expiresAt); err != nil {
@@ -40,7 +41,7 @@ func TestCreateFindRevoke(t *testing.T) {
 
 	_, err = repo.FindValidByHash(ctx, "hash-abc")
 
-	if err != refreshtoken.ErrNotFound {
+	if !errors.Is(err, refreshtoken.ErrNotFound) {
 		t.Fatalf("after revoke, got %v, want refreshtoken.ErrNotFound", err)
 	}
 }

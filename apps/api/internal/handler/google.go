@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -31,7 +32,7 @@ func (h *Handler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u, err := h.Users.FindByGoogleSub(r.Context(), claims.Sub)
-	if err == user.ErrNotFound {
+	if errors.Is(err, user.ErrNotFound) {
 		u, err = h.Users.Create(r.Context(), claims.Sub, claims.Email, claims.Name)
 	}
 	if err != nil {
@@ -58,5 +59,5 @@ func (h *Handler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 
 	setRefreshCookie(w, rawRefreshToken, expiresAt, h.CookieDomain)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(accessTokenResponse{AccessToken: accessToken})
+	_ = json.NewEncoder(w).Encode(accessTokenResponse{AccessToken: accessToken})
 }

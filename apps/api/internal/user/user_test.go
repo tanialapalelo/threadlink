@@ -2,6 +2,7 @@ package user_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"threadlink/api/internal/testdb"
@@ -9,8 +10,8 @@ import (
 )
 
 func TestCreateAndFindByGoogleSub(t *testing.T) {
-	tx := testdb.BeginTx(t)
-	repo := user.NewRepository(tx)
+	conn := testdb.New(t)
+	repo := user.NewRepository(conn)
 	ctx := context.Background()
 
 	created, err := repo.Create(ctx, "google-sub-123", "a@example.com", "Ada")
@@ -31,11 +32,11 @@ func TestCreateAndFindByGoogleSub(t *testing.T) {
 }
 
 func TestFindByGoogleSubNotFound(t *testing.T) {
-	tx := testdb.BeginTx(t)
-	repo := user.NewRepository(tx)
+	conn := testdb.New(t)
+	repo := user.NewRepository(conn)
 
 	_, err := repo.FindByGoogleSub(context.Background(), "does-not-exist")
-	if err != user.ErrNotFound {
+	if !errors.Is(err, user.ErrNotFound) {
 		t.Fatalf("got %v, want user.ErrNotFound", err)
 	}
 }

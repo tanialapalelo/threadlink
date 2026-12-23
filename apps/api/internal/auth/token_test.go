@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestParseExpiredAccessToken(t *testing.T) {
 	}
 
 	_, err = auth.ParseAccessToken(token, key)
-	if err != auth.ErrInvalidToken {
+	if !errors.Is(err, auth.ErrInvalidToken) {
 		t.Fatalf("got %v, want auth.ErrInvalidToken", err)
 	}
 }
@@ -45,7 +46,7 @@ func TestParseTokenWrongKey(t *testing.T) {
 	}
 
 	_, err = auth.ParseAccessToken(token, []byte("key-b"))
-	if err != auth.ErrInvalidToken {
+	if !errors.Is(err, auth.ErrInvalidToken) {
 		t.Fatalf("got %v, want auth.ErrInvalidToken", err)
 	}
 }

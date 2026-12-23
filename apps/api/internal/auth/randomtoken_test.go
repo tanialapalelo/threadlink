@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"testing"
+
 	"threadlink/api/internal/auth"
 )
 

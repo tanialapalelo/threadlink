@@ -20,6 +20,7 @@ func setRefreshCookie(w http.ResponseWriter, value string, expiresAt time.Time, 
 	})
 }
 
+//nolint:unused // used by logout, ticket 03
 func clearRefreshCookie(w http.ResponseWriter, domain string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     refreshCookieName,

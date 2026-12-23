@@ -26,10 +26,10 @@ func (f *fakeVerifier) Verify(ctx context.Context, idToken string) (*auth.Google
 }
 
 func TestGoogleSignInNewUser(t *testing.T) {
-	tx := testdb.BeginTx(t)
+	conn := testdb.New(t)
 	h := handler.New(
-		user.NewRepository(tx),
-		refreshtoken.NewRepository(tx),
+		user.NewRepository(conn),
+		refreshtoken.NewRepository(conn),
 		&fakeVerifier{claims: &auth.GoogleClaims{Sub: "sub-1", Email: "a@example.com", Name: "Ada"}},
 		[]byte("test-key"),
 		15*time.Minute,
@@ -62,10 +62,10 @@ func TestGoogleSignInNewUser(t *testing.T) {
 }
 
 func TestGoogleSignInInvalidToken(t *testing.T) {
-	tx := testdb.BeginTx(t)
+	conn := testdb.New(t)
 	h := handler.New(
-		user.NewRepository(tx),
-		refreshtoken.NewRepository(tx),
+		user.NewRepository(conn),
+		refreshtoken.NewRepository(conn),
 		&fakeVerifier{err: context.DeadlineExceeded},
 		[]byte("test-key"),
 		15*time.Minute,
