@@ -9,12 +9,16 @@ export WEB_PORT ?= 3000
 
 LOCAL_DB = postgres://threadlink:threadlink@localhost:$(DB_PORT)/threadlink?sslmode=disable
 
-.PHONY: check check-hooks check-api check-web db dev up down
+.PHONY: check check-factory check-api check-web db dev up down
 
-check: check-hooks check-api check-web
+check: check-factory check-api check-web
 
-check-hooks:
+# The commit hook, the factory's scripts and the workflows. Needs shellcheck.
+check-factory:
 	bash scripts/test-commit-msg.sh
+	bash scripts/test-factory.sh
+	shellcheck --severity=warning scripts/*.sh .githooks/commit-msg .github/factory/scripts/*.sh
+	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
 check-api: export TEST_DATABASE_URL ?= $(LOCAL_DB)
 check-api:
