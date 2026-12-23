@@ -1,0 +1,6 @@
+# Settings for the QA agent, on top of docker-compose.yml: `make up-qa`.
+# Test-only settings of the app belong here, never in docker-compose.yml.
+services:
+  api:
+    environment:
+      APP_ENV: test

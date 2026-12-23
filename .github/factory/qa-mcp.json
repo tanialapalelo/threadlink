@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "person_a": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.88", "--headless", "--isolated", "--browser", "chrome", "--viewport-size", "412x915", "--output-dir", "qa-artifacts"]
+    },
+    "person_b": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.88", "--headless", "--isolated", "--browser", "chrome", "--viewport-size", "412x915", "--output-dir", "qa-artifacts"]
+    }
+  }
+}
