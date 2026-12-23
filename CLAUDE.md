@@ -17,7 +17,7 @@ Both stay, for different jobs:
 | Building a ticket labelled `ready-for-agent` | The factory. Agents follow `.github/factory/*.md` and `docs/standards.md`, not superpowers |
 | Building a ticket labelled `ready-for-human` | A person, on a normal branch, with or without help |
 
-The factory arrives with ticket 02. Until then every ticket is built in an interactive session or by hand.
+How tickets are written and what happens after the label: `docs/issue-tracker.md`. The `issue` skill writes them.
 
 Ask the maintainer before anything that is hard to undo or that others can see: pushing, merging, deploying, publishing.
 
@@ -27,8 +27,9 @@ Ask the maintainer before anything that is hard to undo or that others can see: 
 |---|---|
 | `make dev` | Database, API and web app for development |
 | `make check` | Every check CI runs. Needs `make db`. `make -j3 check` is faster |
+| `make check-factory` | The commit hook, the factory's scripts and the workflows |
 | `make db` | Only the database, on port 5434 |
-| `make up`, `make down` | The Docker images as in production, and stop them |
+| `make up`, `make down` | The Docker images as in production, and stop them. `make up-qa` starts them as the QA agent sees them |
 
 One test: `cd apps/api && go test ./internal/server -run TestHealthOK`, or `cd apps/web && npx vitest run app/page.test.tsx`.
 

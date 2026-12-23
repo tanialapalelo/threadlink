@@ -156,9 +156,10 @@ maintainer adds `ready-for-agent`
 
 It is adapted from a factory the maintainer already runs on another repository, not written from scratch.
 
-Rules: a person starts every run; one agent ticket at a time; no secrets in the repo; agents cannot change `.github/`, merge or deploy.
+Rules: a person starts every run; one agent ticket at a time; no secrets in the repo; agents cannot change `.github/`, `.githooks/` or `.claude/`, merge or deploy.
 
-- **Who pushes:** agents only commit locally and hold a read-only token. A separate workflow step checks the commits, then pushes and opens the PR with a GitHub App token. The App is required because PRs opened with the default Actions token do not start other workflows. The maintainer creates the App, without permission to change workflows.
+- **Who pushes:** agents only commit locally and hold a read-only token. A separate job, on a fresh machine, checks the commits, then pushes and opens the PR with a GitHub App token. The App is required because PRs opened with the default Actions token do not start other workflows. The maintainer creates the App, without permission to change workflows.
+- **What agents read:** a ticket only if its author has access to the repository, and only the comments of such people. Anyone can write on a public issue.
 - **Usage:** agents run on the maintainer's own Claude subscription token, only for runs the maintainer starts, never on a schedule. The limits are one ticket at a time, two fix rounds, and a turn and time limit per run.
 
 Sonnet by default. The `hard` label (Opus) goes on sign-in, spaces and invites, safe fetching, and account deletion, and the maintainer reads those PRs line by line.
@@ -276,6 +277,7 @@ Package names inside a feature, exact SQL and indexes, component structure, the 
 - The landing, privacy and terms pages move out of this repository into a separate website (sections 3, 9, 10 and 11).
 - The missing screens are designed and approved. Saved is a tab only, not also a feed segment (section 7).
 
-2026-12-23, following from the screens:
+2026-12-23, following from the screens and the factory plan:
 - Pages for notification settings, leaving and deleting an account have their own routes, and `/help/iphone` became `/help/sharing` (sections 3 and 7).
+- Agent commits are checked and pushed by a separate job, and agents read only text from people with access (section 8).
 - The design pass (ticket 21) waits for notifications and Saved too, so it covers every screen in the app.

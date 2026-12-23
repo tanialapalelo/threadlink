@@ -1,0 +1,408 @@
+name: Factory (agent pull request)
+
+# Called by ci.yml after the checks of every pull request the Developer opened.
+#
+#   qa, review   run side by side when the checks passed
+#   report       posts both reports and decides: done, another fix round, or
+#                needs-human after two rounds
+#   fix          the Developer repairs what failed and hands over its commits
+#   fix-publish  a fresh machine checks and pushes them, and CI starts again
+#
+# Jobs with an agent have only tokens that can read. Jobs that write run no agent.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        type: number
+        required: true
+      checks_passed:
+        type: boolean
+        required: true
+    secrets:
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions: {}
+
+env:
+  PR: ${{ inputs.pr_number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  GH_REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  gate:
+    name: Gate
+    # Also after a failed check, which is what a fix round is for.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      issue: ${{ steps.gate.outputs.issue }}
+      model: ${{ steps.gate.outputs.model }}
+      round: ${{ steps.gate.outputs.round }}
+      bot: ${{ steps.bot.outputs.name }}
+      bot_id: ${{ steps.bot.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-metadata: read
+      - id: bot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          echo "name=${SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)" >> "$GITHUB_OUTPUT"
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT: ${{ steps.bot.outputs.name }}
+        run: .github/factory/scripts/gate.sh
+
+  qa:
+    name: QA agent
+    needs: gate
+    if: needs.gate.outputs.go == 'true' && inputs.checks_passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+      report: ${{ steps.verdict.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make up-qa
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Fetch the ticket and the pull request, warm up the browser tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+        run: |
+          .github/factory/scripts/fetch-ticket.sh "$ISSUE"
+          gh pr view "$PR" --json number,title,body > .factory/pr.json
+          gh pr diff "$PR" > .factory/pr.diff
+          mkdir -p qa-artifacts
+          npx -y @playwright/mcp@0.0.88 --help > /dev/null
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: ${{ needs.gate.outputs.bot }}
+          prompt: |
+            You are the QA agent for ThreadLink. Follow .github/factory/qa.md exactly.
+            Pull request: #${{ inputs.pr_number }}. Ticket: #${{ needs.gate.outputs.issue }}.
+            The app runs at http://localhost:3000.
+          claude_args: |
+            --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
+            --max-turns 90
+            --mcp-config .github/factory/qa-mcp.json
+            --allowedTools "mcp__person_a__*,mcp__person_b__*,Read,Glob,Grep,Bash(curl:*),Bash(ls:*)"
+            --disallowedTools "Edit,Write,NotebookEdit"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","report_markdown","screenshots"],"properties":{"verdict":{"type":"string","enum":["pass","fail"]},"report_markdown":{"type":"string"},"screenshots":{"type":"array","maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["file","caption"],"properties":{"file":{"type":"string"},"caption":{"type":"string"}}}}}}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-artifacts
+          path: qa-artifacts/
+          if-no-files-found: ignore
+          retention-days: 30
+          overwrite: true
+      - name: Logs of the app
+        if: always()
+        run: docker compose logs --tail 200
+      - id: verdict
+        if: always()
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        run: .github/factory/scripts/read-verdict.sh qa
+
+  review:
+    name: Reviewer agent
+    needs: gate
+    if: needs.gate.outputs.go == 'true' && inputs.checks_passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+      report: ${{ steps.verdict.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the ticket and the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+        run: |
+          .github/factory/scripts/fetch-ticket.sh "$ISSUE"
+          gh pr view "$PR" --json number,title,body > .factory/pr.json
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: ${{ needs.gate.outputs.bot }}
+          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
+          plugins: mattpocock-skills@claude-plugins-official
+          prompt: |
+            You are the Reviewer agent for ThreadLink. Follow .github/factory/reviewer.md exactly.
+            Pull request: #${{ inputs.pr_number }}, described in .factory/pr.json. Ticket: #${{ needs.gate.outputs.issue }}, in .factory/issue.json.
+            Compare with origin/main. HEAD is the pull request merged into it.
+          claude_args: |
+            --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Task,Skill,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)"
+            --disallowedTools "Edit,Write,NotebookEdit"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","standards_markdown","spec_markdown"],"properties":{"verdict":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"standards_markdown":{"type":"string"},"spec_markdown":{"type":"string"}}}'
+      - id: verdict
+        if: always()
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        run: .github/factory/scripts/read-verdict.sh review
+
+  report:
+    name: Report and decide
+    needs: [gate, qa, review]
+    if: always() && needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # screenshots go to the branch qa-screenshots
+      issues: write
+      pull-requests: write
+    outputs:
+      next: ${{ steps.decide.outputs.next }}
+      # Empty when the round could not be counted. Then there is no fix, or the
+      # rounds would never run out.
+      round: ${{ steps.count.outputs.round }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
+      MODEL: ${{ needs.gate.outputs.model }}
+      BOT: ${{ needs.gate.outputs.bot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # Ask again: "Re-run failed jobs" does not run the gate a second time, and
+      # by then a fix may have been pushed or a round used.
+      - id: now
+        run: .github/factory/scripts/gate.sh
+      # Decide and count first: a crash below must not give a round for free.
+      - id: decide
+        if: steps.now.outputs.go == 'true'
+        env:
+          ROUND: ${{ steps.now.outputs.round }}
+          CHECKS_PASSED: ${{ inputs.checks_passed }}
+          QA_VERDICT: ${{ needs.qa.outputs.verdict }}
+          REVIEW_VERDICT: ${{ needs.review.outputs.verdict }}
+        run: .github/factory/scripts/decide.sh
+      - id: count
+        if: steps.decide.outputs.next == 'fix'
+        env:
+          ROUND: ${{ steps.now.outputs.round }}
+        run: |
+          gh pr edit "$PR" --add-label "fix-round-$((ROUND + 1))"
+          echo "round=$((ROUND + 1))" >> "$GITHUB_OUTPUT"
+      - if: steps.now.outputs.go == 'true' && needs.qa.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qa-artifacts
+          path: qa-artifacts
+      - name: Post the QA report
+        if: always() && steps.now.outputs.go == 'true' && needs.qa.result != 'skipped'
+        env:
+          VERDICT: ${{ needs.qa.outputs.verdict }}
+          REPORT: ${{ needs.qa.outputs.report }}
+        run: .github/factory/scripts/publish-qa.sh
+      - name: Post the review
+        if: always() && steps.now.outputs.go == 'true' && needs.review.result != 'skipped'
+        env:
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          REPORT: ${{ needs.review.outputs.report }}
+        run: .github/factory/scripts/publish-review.sh
+      - name: Hand over to a person
+        if: always() && steps.decide.outputs.next == 'stop'
+        run: |
+          gh pr edit "$PR" --add-label needs-human
+          gh pr comment "$PR" --body "### Needs a human"$'\n\n'"Both fix rounds are used up and something still fails. The factory has stopped on this pull request. [Run]($RUN_URL)"$'\n\n'"Repair it by hand, or close it and improve the ticket. To let the factory try again, remove \`needs-human\`, \`fix-round-1\` and \`fix-round-2\`, then push a commit."
+
+  fix:
+    name: Fix round
+    needs: [gate, qa, review, report]
+    if: always() && needs.report.outputs.next == 'fix' && needs.report.outputs.round != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read # the logs of failed checks
+      contents: read
+      issues: read
+      pull-requests: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: threadlink
+          POSTGRES_PASSWORD: threadlink
+          POSTGRES_DB: threadlink
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U threadlink"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    outputs:
+      answer: ${{ steps.claude.outputs.structured_output }}
+      commits: ${{ steps.bundle.outputs.commits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: base
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git config core.hooksPath .githooks
+      - uses: ./.github/actions/setup-toolchain
+      - name: Collect what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          CHECKS_PASSED: ${{ inputs.checks_passed }}
+          QA_VERDICT: ${{ needs.qa.outputs.verdict }}
+          QA_REPORT: ${{ needs.qa.outputs.report }}
+          REVIEW_VERDICT: ${{ needs.review.outputs.verdict }}
+          REVIEW_REPORT: ${{ needs.review.outputs.report }}
+        run: |
+          .github/factory/scripts/fetch-ticket.sh "$ISSUE"
+          .github/factory/scripts/collect-failures.sh
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: ${{ needs.gate.outputs.bot }}
+          # The gate made sure that the factory itself opened this pull request,
+          # so the agent may run its tests.
+          restrict_untrusted_prs: "false"
+          bot_name: ${{ needs.gate.outputs.bot }}
+          bot_id: ${{ needs.gate.outputs.bot_id }}
+          prompt: |
+            You are the Developer agent for ThreadLink, in fix round ${{ needs.report.outputs.round }} of 2.
+            Follow .github/factory/fix.md exactly.
+            Pull request: #${{ inputs.pr_number }}. Ticket: #${{ needs.gate.outputs.issue }}.
+          claude_args: |
+            --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make:*),Bash(go:*),Bash(gofmt:*),Bash(golangci-lint:*),Bash(npm:*),Bash(npx vitest:*),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(git mv:*),Bash(ls:*),Bash(mkdir:*)"
+            --disallowedTools "Bash(git push:*),Bash(gh:*)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["summary"],"properties":{"summary":{"type":"string"}}}'
+      - name: Pack the commits
+        id: bundle
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          commits=$(git rev-list --count "$BASE..HEAD")
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          git status --short
+          if (( commits > 0 )); then git bundle create agent.bundle "$BASE..HEAD"; fi
+      - if: steps.bundle.outputs.commits != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-commits
+          path: agent.bundle
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  fix-publish:
+    name: Check and push the fix
+    needs: [gate, report, fix]
+    if: always() && needs.report.outputs.next == 'fix' && needs.report.outputs.round != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      BRANCH: ${{ github.head_ref }}
+      ROUND: ${{ needs.report.outputs.round }}
+      ANSWER: ${{ needs.fix.outputs.answer }}
+    steps:
+      - name: The agent made a fix
+        env:
+          RESULT: ${{ needs.fix.result }}
+          COMMITS: ${{ needs.fix.outputs.commits }}
+        run: |
+          if [[ "$RESULT" != success || "${COMMITS:-0}" == 0 ]]; then
+            echo "::error::The fix round ended without commits (job: $RESULT)."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-commits
+          path: ${{ runner.temp }}/agent
+      - name: Check the commits
+        run: .github/factory/scripts/take-commits.sh "$RUNNER_TEMP/agent/agent.bundle" "$BRANCH" "$BRANCH"
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Push as the App, so that CI runs again
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: git push "https://x-access-token:${APP_TOKEN}@github.com/${GH_REPO}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+      - name: Say how it went
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ job.status }}
+        run: |
+          summary=$(jq -r '.summary // empty' 2> /dev/null <<< "$ANSWER" || true)
+          if [[ "$STATUS" == success ]]; then
+            text="### Fix round $ROUND of 2: pushed"$'\n\n'"${summary:-The agent wrote no summary.}"$'\n\n'"The checks, QA and the review run again. [Run]($RUN_URL)"
+          else
+            text="### Fix round $ROUND of 2: nothing pushed"$'\n\n'"${summary:-The agent wrote no summary.}"$'\n\n'"The factory waits for you here. The [run]($RUN_URL) shows what happened."
+          fi
+          gh pr comment "$PR" --body "$text"
