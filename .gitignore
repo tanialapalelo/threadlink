@@ -29,3 +29,6 @@ ThreadLink_PRD.pdf
 # factory scratch space and local tool state
 /.factory/
 .claude/settings.local.json
+
+*.pem
+*.key
