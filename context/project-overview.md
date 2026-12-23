@@ -3,6 +3,8 @@
 ## What this is
 ThreadLink is a shared link inbox for two people ("pairs") who want to send each other links (YouTube videos, Instagram Reels, articles, podcasts) with context, and revisit them intentionally instead of losing them in chat history.
 
+Changed 2026-12-22: the first release is the web app and the API. It can be installed on a phone, and on Android it receives links from the share menu. Native apps come later. Where this file differs from `docs/superpowers/specs/2026-12-22-launch-design.md`, the launch design wins.
+
 ## Goals
 1. Replace informal link-sharing in WhatsApp/Telegram with a structured, revisitable shared inbox.
 2. Make sharing as frictionless as sending a message (native share sheet, no app-switching required).
@@ -34,6 +36,8 @@ ThreadLink is a shared link inbox for two people ("pairs") who want to send each
 - Bookmarks and tags: one-tap bookmark into a dedicated Bookmarks view; freeform tags created at share time or after, with suggestions from past usage; tags visible to both users.
 
 ## In scope (Phase 1)
+Changed 2026-12-22: the first release covers the web part of the text below.
+
 Everything listed under "Features: Phase 1 (MVP)" above, across iOS (full feature set plus Share Extension), Android (full feature set plus Share Sheet), and web (full feature set: pair creation/invite, pasting a link manually, sender/receiver notes, tags, and bookmarks, decided 2026-07-08, see architecture.md for the deviation from the original PRD-specified read-only web scope). Web has no equivalent to the OS share sheet since browsers don't expose one, so link sharing on web is manual-paste only; every other write action mirrors mobile.
 
 ## Out of scope (MVP)
@@ -43,7 +47,7 @@ Everything listed under "Features: Phase 1 (MVP)" above, across iOS (full featur
 - Public profiles or discovery features.
 - Full chat or messaging system (Phase 2 may add a 3-5 reply thread per link, not a general chat).
 - Link expiration or auto-deletion.
-- Monetization or paywalls of any kind: no billing code until the business model is validated post-launch.
+- Monetization or paywalls of any kind: no billing code until a billing spec is approved (changed 2026-12-22).
 
 ## Phase 2 (post-launch, not being built now)
 Light discussion thread per link (3-5 replies max), weekly digest email, auto-archive of links older than 90 days with no interaction, folder/project grouping, emoji reactions, iMessage/WhatsApp share extension.
@@ -54,4 +58,4 @@ Light discussion thread per link (3-5 replies max), weekly digest email, auto-ar
 - Concretely, "done" for Phase 1 means: a signed-in pair can invite each other, share a link (native share sheet on mobile, manual paste on web) with a note, get notified, view the link, add their own note, and find it again later via filter or search, on iOS, Android, and web.
 
 ## Source
-Derived from `ThreadLink_PRD.pdf` v1.0 (May 2026, Draft, In Review).
+Derived from the product requirements, v1.0 (May 2026), which are not in this repo.

@@ -1,0 +1,7 @@
+# Send nothing to Docker except what the Dockerfile copies.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!migrations

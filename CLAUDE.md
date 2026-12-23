@@ -1,27 +1,39 @@
 # ThreadLink
 
-## Read before implementing or making any architectural decision
-1. `context/project-overview.md`: product definition, goals, features, scope
-2. `context/architecture.md`: stack, system boundaries, storage model, invariants
-3. `context/ui-context.md`: visual language and component conventions (decided 2026-07-08; being revisited in a design session as of 2026-12-05, mobile-first, shared tokens for web and mobile)
-4. `context/code-standards.md`: implementation conventions (placeholder until first code unit)
-5. `context/progress-tracker.md`: current phase and what's next
+## Read before implementing or making an architectural decision
+1. `docs/superpowers/specs/2026-12-22-launch-design.md`: what is being built and in which order. If another document disagrees with it, it wins
+2. `docs/standards.md`: how code, tests and pull requests look here
+3. `context/architecture.md`: stack, system boundaries, invariants
+4. `context/project-overview.md`: product definition and scope
+5. `context/ui-context.md`: visual language and components
+6. `context/progress-tracker.md`: where things stand
 
-## Process
-Use the superpowers skill set for how work gets done in this repo:
-- superpowers:brainstorming before designing any new feature
-- superpowers:writing-plans plus superpowers:executing-plans (or subagent-driven-development) to implement
-- superpowers:test-driven-development for any code with test coverage
-- superpowers:systematic-debugging when something breaks
-- superpowers:verification-before-completion before declaring a unit done
+## Superpowers and the factory
+Both stay, for different jobs:
 
-Do not write ad hoc workflow rules elsewhere. These skills are the source of truth for process.
+| Work | Process |
+|---|---|
+| Deciding what to build, specs, design changes, investigating a hard problem | An interactive session with superpowers |
+| Building a ticket labelled `ready-for-agent` | The factory. Agents follow `.github/factory/*.md` and `docs/standards.md`, not superpowers |
+| Building a ticket labelled `ready-for-human` | A person, on a normal branch, with or without help |
 
-### Delivery mode (changed 2026-12-05)
-The goal is now to finish web + API quickly with AI doing the implementation and deploy to a VPS. The earlier "coach mode" (user writes all feature code, Claude only explains) is retired: Claude writes code, using subagent-driven-development for the foundation work. Still check in before hard-to-reverse or outward-facing actions. The hybrid workflow (design first, sequential foundation, early deploy, software factory for independent feature slices, one unslop pass) is described in `context/architecture.md` under "Delivery workflow". The factory is not installed yet; install it only when the foundation and `factory/checks.sh` exist.
+The factory arrives with ticket 02. Until then every ticket is built in an interactive session or by hand.
 
-## After each unit of work
-Update `context/progress-tracker.md`'s four fields (Current Phase, Active Plan, Last Completed Unit, Next Up). If implementation changes the architecture, scope, or standards documented in the context files, update the relevant file before continuing.
+Ask the maintainer before anything that is hard to undo or that others can see: pushing, merging, deploying, publishing.
 
 ## Commands
-None yet. No project has been scaffolded.
+
+| Command | Does |
+|---|---|
+| `make dev` | Database, API and web app for development |
+| `make check` | Every check CI runs. Needs `make db`. `make -j3 check` is faster |
+| `make db` | Only the database, on port 5434 |
+| `make up`, `make down` | The Docker images as in production, and stop them |
+
+One test: `cd apps/api && go test ./internal/server -run TestHealthOK`, or `cd apps/web && npx vitest run app/page.test.tsx`.
+
+## This repo is public
+No secrets, personal details, server details or private notes in code, docs, commits or pull requests.
+
+## After each unit of work
+Update the four fields of `context/progress-tracker.md`. If the work changes the architecture, scope or standards, update that document in the same pull request.

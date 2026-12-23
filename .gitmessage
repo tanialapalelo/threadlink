@@ -1,0 +1,14 @@
+
+
+# <type>(<scope>): <subject>
+#
+# <why this change, wrapped at 72 characters; optional for small ones>
+#
+# Refs: #NN
+#
+# type:    feat | fix | test | refactor | docs | chore | perf | ci | build | style
+# scope:   api | web | db | auth | spaces | links | notes | factory | repo
+# subject: imperative ("add", not "added"), lowercase, no period, 72 max
+#
+# [ ] make check passes
+# [ ] no Co-Authored-By line, nothing private

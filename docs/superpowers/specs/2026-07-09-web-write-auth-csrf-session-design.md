@@ -13,7 +13,7 @@ Starting point already fixed by `architecture.md`: access tokens are short-lived
 
 The open question was whether "in-memory" applied to the refresh token too. Pure in-memory session state means the user is logged out on every page reload or new tab, since JavaScript memory doesn't survive a navigation. The alternative, storing the refresh token in an `httpOnly` cookie, persists the session across reloads but reintroduces CSRF risk, because cookies are sent by the browser automatically on any request to that domain, including ones triggered by a malicious third-party page.
 
-The user chose to persist the session: refresh token moves to an `httpOnly` cookie, access token stays in memory. This trade favors normal user experience (no forced re-login on every refresh) over the marginal extra safety of pure in-memory storage, and is only safe because of the CSRF mitigations below.
+The maintainer chose to persist the session: refresh token moves to an `httpOnly` cookie, access token stays in memory. This trade favors normal user experience (no forced re-login on every refresh) over the marginal extra safety of pure in-memory storage, and is only safe because of the CSRF mitigations below.
 
 For the CSRF defense on the resulting cookie-backed endpoints, three approaches were compared:
 
@@ -35,15 +35,15 @@ The mobile app is unaffected. It has no cookie-based flow (Expo SecureStore + Be
 
 This design assumes the web app and the Go API share a registrable domain (site) via different subdomains, for example `app.threadlink.app` and `api.threadlink.app` (exact subdomains deferred to deploy time, matching how the database provider is deferred in `architecture.md`). `SameSite=Strict` cookies are sent between subdomains of the same site, so this assumption is what makes Approach C's first layer work. If the web and API domains ever end up on genuinely unrelated domains (not subdomains of one registrable domain), this assumption must be revisited, since `SameSite=Strict` would then block the cookie entirely and a different mechanism would be needed.
 
-**Update 2026-12-05:** the deployment is now a single host, `threadlink.madebytl.com`, with Caddy routing `/api/*` to the Go API (prefix stripped) and everything else to Next.js. Web and API share an origin, which satisfies the assumption above. Two consequences for the cookie below: `Path` is `/api/auth/refresh` (the path the browser sees), and `Domain` is **not set** (host-only cookie), so it is not sent to other `*.madebytl.com` subdomains. Because those sibling subdomains are same-site under `SameSite=Strict`, the custom header requirement below is the layer that blocks them; do not drop it. See `context/architecture.md` Deployment.
+**Update 2026-12-05:** the deployment is now a single host, with a reverse proxy routing `/api/*` to the Go API (prefix stripped) and everything else to Next.js. Web and API share an origin, which satisfies the assumption above. Two consequences for the cookie below: `Path` is `/api/auth` (the path the browser sees; changed 2026-12-22, see below), and `Domain` is **not set** (host-only cookie), so it is not sent to sibling subdomains. Because those sibling subdomains are same-site under `SameSite=Strict`, the custom header requirement below is the layer that blocks them; do not drop it. See `context/architecture.md` Deployment.
 
 ## Refresh token cookie
 
 - `httpOnly`: not readable by JavaScript, mitigates token theft via XSS.
 - `Secure`: only sent over HTTPS, consistent with Invariant 13.
 - `SameSite=Strict`: not sent on any cross-site request, including top-level navigations from another site.
-- `Path=/api/auth/refresh` (originally `/auth/refresh`, changed 2026-12-05 for the `/api` proxy prefix): the cookie is only attached to requests to the refresh endpoint, not to every API call, narrowing the endpoints that need to reason about it to logout as well (logout clears it explicitly rather than relying on the browser to send it).
-- `Domain`: not set (host-only cookie, changed 2026-12-05). Web and API now share one host, so no cross-subdomain scoping is needed, and omitting it keeps the cookie away from sibling `*.madebytl.com` subdomains.
+- `Path=/api/auth`: the browser sends the cookie to refresh and logout, and to no other API call. Changed 2026-12-22: the earlier path covered only refresh, so the server never received the cookie on logout and could not revoke the session.
+- `Domain`: not set (host-only cookie, changed 2026-12-05). Web and API now share one host, so no cross-subdomain scoping is needed, and omitting it keeps the cookie away from sibling subdomains.
 
 ## CSRF header requirement
 
@@ -53,7 +53,7 @@ This design assumes the web app and the Go API share a registrable domain (site)
 
 - The web client holds the access token in memory only. When an API call returns 401 (access token expired or missing), the client calls `/auth/refresh` once, silently, then retries the original request.
 - If `/auth/refresh` also fails (refresh token expired, invalid, or revoked), the client treats the session as over: clears in-memory state and redirects to login. No further retry.
-- Logout clears the refresh-token cookie client-side (server response sets it expired) and revokes that refresh token's server-side record, using the same per-token revocation mechanism `architecture.md`'s Auth and access model already specifies for refresh tokens.
+- Logout reads the cookie, revokes that refresh token's server-side record and expires the cookie in the response (changed 2026-12-22), using the same per-token revocation mechanism `architecture.md`'s Auth and access model already specifies for refresh tokens.
 
 ## Edge cases
 
