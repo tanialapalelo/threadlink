@@ -40,7 +40,9 @@ func main() {
 		if *healthcheck {
 			err = checkHealth(cfg.Port)
 		} else {
-			err = run(cfg, log)
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			err = run(ctx, cfg, log)
 		}
 	}
 	if err != nil {
@@ -49,13 +51,8 @@ func main() {
 	}
 }
 
-func run(cfg config.Config, log *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
-	if err := db.Migrate(cfg.DatabaseURL); err != nil {
-		return err
-	}
+func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	// First, because Migrate has no time limit of its own.
 	startCtx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
 	conn, err := db.Connect(startCtx, cfg.DatabaseURL)
@@ -63,6 +60,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
+	if err := db.Migrate(cfg.DatabaseURL); err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("", cfg.Port),
