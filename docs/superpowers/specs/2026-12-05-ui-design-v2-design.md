@@ -2,6 +2,7 @@
 
 Date: 2026-12-05
 Status: Approved by the owner on 2026-12-05
+Changed in part by: `2026-12-23-screens-design.md` (the `muted` colour, the feed segments and header, and every screen listed under "Not designed yet")
 Supersedes in part: `2026-07-08-ui-design-system-design.md` (tokens, typography, radius, feed card, web layout). Still valid from that spec: Lucide icons, the two person colors idea, bottom sheet on mobile and centered dialog on web.
 
 ## Intent and why

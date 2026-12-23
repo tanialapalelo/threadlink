@@ -1,11 +1,11 @@
 # ThreadLink launch design (web + API, built with a software factory)
 
 Date: 2026-12-22
-Status: Approved by the maintainer on 2026-12-22
+Status: Approved by the maintainer on 2026-12-22. Changed on 2026-12-23: the landing page moved to its own repository, and the missing screens are designed (section 15 lists the changes)
 
 This spec takes ThreadLink from "sign-in is two-thirds built" to a public beta. It builds on the existing code; it is not a rewrite. Where it disagrees with an older document, this one wins, and ticket 01 updates the older document.
 
-Still valid and not repeated here: `2026-12-05-ui-design-v2-design.md` (how every screen looks and reads), `2026-08-01-core-auth-design.md` and `2026-07-09-web-write-auth-csrf-session-design.md` (sign-in, except section 4 below), and the invariants in `context/architecture.md` (except the changes in section 12).
+Still valid and not repeated here: `2026-12-05-ui-design-v2-design.md` and `2026-12-23-screens-design.md` (how every screen looks and reads), `2026-08-01-core-auth-design.md` and `2026-07-09-web-write-auth-csrf-session-design.md` (sign-in, except section 4 below), and the invariants in `context/architecture.md` (except the changes in section 12).
 
 ## 1. Intent and goals
 
@@ -40,7 +40,8 @@ browser ── https ── reverse proxy ──┬── /api/*  (prefix stripp
 
 - One public address for web and API, so no cross-origin calls from the web app.
 - Locally and in QA there is no reverse proxy: a Next.js rewrite sends `/api/*` to the API with the prefix stripped. The rewrite target is fixed when Next.js is built, so it is a build argument (`API_INTERNAL_URL`).
-- The access token lives only in browser memory, so signed-in screens load their data in the browser. Next.js renders only public pages on the server: landing, privacy, terms, help, and the join page.
+- The access token lives only in browser memory, so signed-in screens load their data in the browser. Next.js renders only public pages on the server: sign-in, help, and the join page.
+- The landing, privacy and terms pages are a separate website in its own repository, on its own address. It shares no code, cookies or deploys with the app. The app only links to it, through `SITE_URL`.
 - The Go API keeps no session state in memory. Background work lives in a Postgres `jobs` table claimed with `FOR UPDATE SKIP LOCKED`, so a second copy of the API needs no redesign. The one exception is rate limiting, which is counted per copy in version 1.
 - The reverse proxy is the nginx that already runs directly on the server, behind Cloudflare. Caddy is dropped from the plan. Both app containers publish their ports on the server's loopback address only, which nginx can reach. The server is shared, so only the maintainer changes nginx, and other sites must be unaffected. nginx passes the real client IP, and the API trusts that header only when `TRUST_PROXY=true`.
 
@@ -48,12 +49,13 @@ browser ── https ── reverse proxy ──┬── /api/*  (prefix stripp
 
 | Route | Who | What |
 |---|---|---|
-| `/` | public | Landing page; a signed-in visitor goes to `/feed` |
+| `/` | public | Shows nothing itself: goes to `/feed` when signed in, otherwise to `/signin` |
 | `/signin`, `/welcome` | first run | Google sign-in; name the space; invite |
 | `/join/[code]` | public | Accept an invite |
 | `/feed`, `/feed/[linkId]`, `/saved`, `/space` | signed in | Main screens; `/space` is the tab labelled "Pair" |
-| `/share` | signed in | Receives a shared link and opens the add-link sheet |
-| `/privacy`, `/terms`, `/help/iphone` | public | Legal pages; iPhone Shortcut steps |
+| `/space/notifications`, `/space/leave`, `/space/delete-account` | signed in | Pages opened from the Pair screen |
+| `/share` | signed in | Receives a shared link and shows the add-link form |
+| `/help/sharing` | public | How to share from an iPhone or Android phone |
 
 ## 4. Sign-in: finish and correct
 
@@ -119,7 +121,7 @@ The remaining tasks of the core auth plan (refresh, logout, wiring, docs) are do
 
 **Sharing on Android:** the installed web app registers as a share target (`GET /share`). Android often puts the link inside the text, so `/share` uses the first URL it finds in `url`, `text` or `title`. A signed-out person keeps the link through sign-in. The reverse proxy must not log the query string of `/share`.
 
-**Sharing on iPhone:** web apps cannot appear in the iPhone share menu. `/help/iphone` explains a Shortcut that opens `/share?url=…`. The maintainer makes and publishes the Shortcut.
+**Sharing on iPhone:** web apps cannot appear in the iPhone share menu. `/help/sharing` explains a Shortcut that opens `/share?url=…`. The maintainer makes and publishes the Shortcut.
 
 ### Previews
 - YouTube, Spotify and TikTok: their public oEmbed addresses first, then the page's Open Graph tags. Everything else, including Instagram: Open Graph tags. If nothing useful comes back, show the domain and content type, never an empty row.
@@ -128,7 +130,7 @@ The remaining tasks of the core auth plan (refresh, logout, wiring, docs) are do
 - **One safe HTTP client** makes every request to an address that came from a user, including push addresses. It checks the resolved IP at connection time, on every redirect, and refuses loopback, private, link-local, shared (100.64.0.0/10), multicast and IPv6-local ranges, also when written as IPv4-mapped IPv6. Ports 80 and 443 only, 3 redirects, 5 seconds, 1 MB. Limit: 30 previews per person per minute.
 
 ### Feed
-- Newest first. Segments All, Unseen, Saved and Tags; filters for sender and content type; search over title, note and domain.
+- Newest first. Segments All, Unseen and Tags. Search over title, note and domain, with filters for sender and content type. Saved is its own tab.
 - The server marks a link seen when the recipient opens its detail.
 - While the page is visible, the app asks for changes every 30 seconds. The answer is "304 not modified" when `changed_at` has not moved.
 - "Saved" is personal: each person has their own list, and the link detail shows if the other person saved it. Tags are shared by both.
@@ -191,7 +193,7 @@ Both stay, for different jobs:
 - Backups: the server already runs a nightly encrypted backup to storage outside it. The maintainer adds this database to it during ticket 11, **before testers store anything**, and tests a restore then. The privacy page states how long backups are kept, as configured there.
 - Logs are structured and never hold tokens, notes, full URLs or full email addresses. Server errors send an alert to a configured webhook, at most one every 10 minutes. An outside uptime check watches `/api/health`.
 - Usage is counted from the database by a command (`api stats`): active spaces, links per space per week, notes per link, returning pairs. No third-party analytics.
-- Host names and the product name come from configuration or the message file, because the product may be renamed.
+- Host names (the app's `APP_URL` and the landing site's `SITE_URL`) and the product name come from configuration or the message file, because the product may be renamed.
 - **The name and domain are final before the public beta.** Sign-ins, installed apps, notification permissions, invite links and the iPhone Shortcut are tied to the address, so moving later would break them for real users. The closed deploy may use the temporary address; testers sign in again after a move.
 
 ## 10. Build order
@@ -205,28 +207,28 @@ Each ticket is one reviewable PR unless marked. The merge of the existing `feat/
 | 02 | Factory workflows and role files, proven with a small test ticket | 01 | Interactive session + maintainer setup |
 | 03 | Finish sign-in in the API (section 4), test sign-in | 01 | `hard` |
 | 04 | Design tokens, fonts, message file, app shell, shared parts, loading and error states | 00, 01 | |
-| 05 | Web sign-in, session handling and log out | 03, 04 | `hard` |
+| 05 | Web sign-in, session handling, log out, and the `/` redirect | 03, 04 | `hard` |
 | 06 | Spaces, invites and joining: API and privacy test | 03 | `hard` |
 | 07 | First-run, join and Pair screens | 05, 06 | |
 | 08 | Safe HTTP client and previews | 06 | `hard` |
-| 09 | Links API, feed API, jobs, seen state | 08 | |
+| 09 | Links API (add, list, delete), jobs, seen state | 08 | |
 | 10 | Feed, add-link and link detail screens | 07, 09 | |
 | 11 | **First deploy**, closed: only the maintainer and testers; backup and restore test | 10 | Maintainer; check previews from the server |
 | 12 | Notes from both people | 10 | |
-| 13 | Installable app, Android sharing, iPhone help page | 10 | |
+| 13 | Installable app, Android sharing, sharing help page | 10 | |
 | 14 | Notifications, settings, quiet hours | 12, 13 | |
 | 15 | Saved | 10 | |
 | 16 | Tags | 10 | |
 | 17 | Search and filters | 12, 16 | |
 | 18 | Leave a space, delete an account | 12 | `hard` |
-| 19 | Landing, privacy and terms pages | 07 | Maintainer approves the legal text |
+| 19 | Landing, privacy and terms: a separate website in its own repository | 10 | Not built by this repo's factory. Maintainer approves the legal text |
 | 20 | Alerts, `api stats`, limits, security headers | 11 | |
-| 21 | Design pass over all screens | 17, 18, 19 | |
-| 22 | **Public beta** | 14, 20, 21, final name and domain | Maintainer |
+| 21 | Design pass over all screens | 14, 15, 17, 18 | |
+| 22 | **Public beta** | 19, 20, 21, final name and domain | Maintainer |
 
 "Closed" at ticket 11 means an `ALLOWED_EMAILS` list that is checked at sign-in. Leaving it empty opens sign-in to everyone.
 
-Ticket 00 covers Saved, tag management, the Pair screen, notification settings, search and filters, link detail on a phone, leaving and deleting, the share screen, and loading, empty and error states. It can run alongside tickets 01 to 03. No screen ticket is labelled before it is approved.
+Ticket 00 is done: `2026-12-23-screens-design.md`. Its section 2 says which ticket builds which screen.
 
 ## 11. Done means
 
@@ -236,7 +238,7 @@ The beta opens when, on the live site:
 3. Reloading keeps you signed in, and logging out ends the session on the server.
 4. The outsider test covers every space route.
 5. A backup has been restored successfully.
-6. Account deletion works, and privacy and terms pages are live.
+6. Account deletion works, and the landing site with the privacy and terms pages is live.
 
 After the beta, billing gets its own spec, informed by real use. Until then there is no billing code and no plan limit.
 
@@ -267,3 +269,13 @@ Package names inside a feature, exact SQL and indexes, component structure, the 
 - Sessions renew while in use, instead of ending 30 days after sign-in.
 - Saved is personal; tags are shared.
 - The first deploy is limited to a list of emails.
+
+## 15. Changes after approval
+
+2026-12-23, decided by the maintainer:
+- The landing, privacy and terms pages move out of this repository into a separate website (sections 3, 9, 10 and 11).
+- The missing screens are designed and approved. Saved is a tab only, not also a feed segment (section 7).
+
+2026-12-23, following from the screens:
+- Pages for notification settings, leaving and deleting an account have their own routes, and `/help/iphone` became `/help/sharing` (sections 3 and 7).
+- The design pass (ticket 21) waits for notifications and Saved too, so it covers every screen in the app.

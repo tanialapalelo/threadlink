@@ -1,6 +1,6 @@
 # ThreadLink: UI Context
 
-Status: Redesigned 2026-12-05 (v2, approved). Full rationale, mockups and open items are in `docs/superpowers/specs/2026-12-05-ui-design-v2-design.md`; reference mockups are in `docs/superpowers/specs/mockups/v2-*.html`. This replaces the 2026-07-08 system (Inter, 700 headlines, white cards, pill buttons, 420px web column). One design serves web now and mobile later, through shared tokens.
+Status: Redesigned 2026-12-05 (v2, approved). Full rationale, mockups and open items are in `docs/superpowers/specs/2026-12-05-ui-design-v2-design.md`; reference mockups are in `docs/superpowers/specs/mockups/v2-*.html`. The remaining screens, their states and their texts are in `docs/superpowers/specs/2026-12-23-screens-design.md`, with mockups in `v3-*.html`; where the two differ, the newer one wins. This replaces the 2026-07-08 system (Inter, 700 headlines, white cards, pill buttons, 420px web column). One design serves web now and mobile later, through shared tokens.
 
 Character: calm, exact, a little warm. A utility for two people, not a romance app. Notes (the sender's context) are the most prominent content; everything else stays quiet.
 
@@ -12,9 +12,16 @@ Character: calm, exact, a little warm. A utility for two people, not a romance a
 | `surface` | `#FFFFFF` | Inputs, preview box, fields inside sheets |
 | `line` | `#E4E0D6` | Hairlines between rows, around inputs |
 | `ink` | `#201D18` | Primary text, primary button fill |
-| `muted` | `#7B7468` | Secondary text, timestamps, metadata |
+| `muted` | `#6B6559` | Secondary text, timestamps, metadata |
 | `person-first` | `#B4532A` | Terracotta, first member of a pair (the creator) |
 | `person-second` | `#5E7A55` | Sage, second member |
+| `hit` | `#F0DFC0` | Behind matching words in search |
+| `notice` | `#ECE7DB` | Banner under the header |
+| `placeholder` | `#E9E5DB` | Loading shapes |
+| `tile` | `#E4E0D6` | Tile for a link without a picture |
+| `control-off` | `#8A8272` | A switch that is off |
+| `disabled` | `#DCD7CB` | Button that cannot be pressed yet |
+| `scrim` | `rgba(32,29,24,0.35)` | Behind sheets and dialogs |
 
 Person colors are assigned by role, not by name, and are used only for non-text marks (2px rule beside a note, unseen dot, avatar ring) because contrast against `bg` is about 4.3 to 4.5 to 1. Note text itself is `ink`. Light theme only in v1.
 
@@ -35,7 +42,7 @@ Person colors are assigned by role, not by name, and are used only for non-text 
 ## Components and layout
 
 - Feed row: meta line (sender, relative time), sender note in serif with a 2px person-color rule (two-line clamp), then thumbnail + title + domain. Unseen dot at the left edge until the recipient opens the detail.
-- Header: space name in serif, "N unseen" at the right. Segments: All, Unseen, Saved, Tags. A "Paste a link" field is always visible under the list; the app never reads the clipboard by itself.
+- Header: space name in serif, a search button at the right. Segments: All, Unseen (with its count), Tags. Saved is a tab, not a segment. A "Paste a link" field is always visible under the list; the app never reads the clipboard by itself.
 - Mobile (below 900px, including web on a phone): single column, bottom tab bar (Feed, Saved, Pair), no floating button, full-screen link detail, bottom sheet for adding a link.
 - Desktop (900px and up): three panes: navigation rail, feed list, detail pane (large thumbnail, title, domain, shared by, "Open in <app>", Save, Add tag, notes, field for your own note). Adding a link is a centered dialog.
 - First run is at most three steps: sign in (Google only in v1), name the space (optional), invite. Invites are accepted on the web at `/join/<code>`.
@@ -48,9 +55,9 @@ English first, all strings in one message file (`en.json`) referenced by key, so
 
 NativeWind (Tailwind syntax) with custom components on mobile, Tailwind v4 on web, no third-party kit. Tokens are defined once in `packages/design-tokens/tokens.json`, and a small Node script generates a CSS file for web and a theme object for Expo. Web and mobile share tokens and API types, not necessarily components.
 
-## Not designed yet
+## Destructive actions
 
-Search (proposed: magnifier in the feed header), sender and content-type filters, Saved view, tag management, Pair settings, notification preferences, mobile link detail as its own screen, error and loading states. Each gets a short design addendum before its feature is built.
+No red. The button says exactly what it does ("Delete link"), in ink, and focus starts on the safe button.
 
 ## Follow-up
 
