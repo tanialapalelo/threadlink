@@ -1,0 +1,4 @@
+DELETE FROM users WHERE test_name IS NOT NULL;
+ALTER TABLE users DROP CONSTRAINT users_one_sign_in;
+ALTER TABLE users DROP COLUMN test_name;
+ALTER TABLE users ALTER COLUMN google_sub SET NOT NULL;

@@ -20,6 +20,9 @@ type Deps struct {
 	DB      *sql.DB
 	Version string // the commit this build came from
 	Log     *slog.Logger
+	// Auth serves the /auth routes. It is passed in because it uses this
+	// package's error writer, so this package cannot import it.
+	Auth http.Handler
 }
 
 // New returns the API's handler. Paths have no /api prefix: the reverse proxy,
@@ -34,6 +37,9 @@ func New(d Deps) http.Handler {
 		WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "This address does not accept that method.")
 	})
 	r.Get("/health", health(d))
+	if d.Auth != nil {
+		r.Mount("/auth", d.Auth) // after NotFound, so these routes share its JSON 404
+	}
 	return r
 }
 
@@ -47,7 +53,7 @@ func health(d Deps) http.HandlerFunc {
 			d.Log.Warn("health: database does not answer", "error", err)
 			code, status, database = http.StatusServiceUnavailable, "degraded", "down"
 		}
-		writeJSON(w, code, map[string]string{"status": status, "database": database, "version": d.Version})
+		WriteJSON(w, code, map[string]string{"status": status, "database": database, "version": d.Version})
 	}
 }
 
@@ -74,10 +80,11 @@ func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 // WriteError sends the one error shape the API uses: a code for programs and a
 // sentence for people.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]string{"error": code, "message": message})
+	WriteJSON(w, status, map[string]string{"error": code, "message": message})
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
+// WriteJSON sends body as JSON with the given status.
+func WriteJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body) // the client is gone if this fails
