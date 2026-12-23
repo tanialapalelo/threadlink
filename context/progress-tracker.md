@@ -7,7 +7,7 @@ Foundation: getting the repo ready for the software factory. The build order is 
 `docs/superpowers/plans/2026-12-23-factory.md` (ticket 02). Built on `chore/factory`; left are the GitHub setup and the test ticket (tasks 7 and 8).
 
 ## Last Completed Unit
-Ticket 00: every remaining screen is designed and approved, in `docs/superpowers/specs/2026-12-23-screens-design.md`.
+Ticket 06: updated `grpc`, `otel/trace` and `chi` in the API to versions without known vulnerabilities. No behaviour changed.
 
 ## Next Up
 1. Prove the factory with the test ticket.
