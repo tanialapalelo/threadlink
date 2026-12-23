@@ -1,0 +1,11 @@
+# Send nothing to Docker except what the Dockerfile copies.
+*
+!package.json
+!package-lock.json
+!next.config.ts
+!postcss.config.mjs
+!tsconfig.json
+!public
+!app
+**/*.test.ts
+**/*.test.tsx
