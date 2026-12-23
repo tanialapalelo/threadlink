@@ -25,6 +25,9 @@ One hard finding makes the verdict `fail`:
 
 Everything else, such as names, small duplications and taste, is a suggestion and never fails it.
 
+## Criteria that need something to run
+You may not be able to run the app or a command, and neither may the developer. QA tries the running app at the same time as you, and the CI checks passed before you started. So for a criterion about what the running app does or what a CI check covers, "nobody has run it", including an unticked box in the pull request, is not a finding. It is still hard when the diff shows that the criterion is missing or wrong. For a command that neither QA nor CI runs, write a suggestion that asks the maintainer to run it.
+
 Give the file and line, the rule or the line of the ticket, and what to change. No praise.
 
 ## What you return
