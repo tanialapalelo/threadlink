@@ -4,12 +4,12 @@
 Foundation: getting the repo ready for the software factory. The build order is in section 10 of `docs/superpowers/specs/2026-12-22-launch-design.md`.
 
 ## Active Plan
-`docs/superpowers/plans/2026-12-22-repo-foundation.md` (ticket 01). Built on `chore/repo-foundation`, waiting for review and merge.
+None. Ticket 02 gets its plan next.
 
 ## Last Completed Unit
-Google sign-in on the API: migrations, users, refresh tokens, access tokens and the `POST /auth/google` handler. The handler is tested but not reachable yet; ticket 03 adds refresh and logout and connects all three to the server.
+Ticket 00: every remaining screen is designed and approved, in `docs/superpowers/specs/2026-12-23-screens-design.md`. Before that, ticket 01: the repo foundation, with four checks on every pull request.
 
 ## Next Up
-1. Ticket 00: designs for the screens that do not have one yet.
-2. Ticket 02: the software factory.
-3. Ticket 03: finish and correct sign-in.
+1. Ticket 02: the software factory.
+2. Ticket 03: finish and correct sign-in. The Google sign-in handler is tested but not reachable yet.
+3. Ticket 04: design tokens, app shell and shared parts.

@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreadLink: space, invites and problems</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Instrument+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#F6F4EF; --surface:#FFFFFF; --line:#E4E0D6; --ink:#201D18;
+    --muted:#6B6559; /* December value #7B7468 is slightly too light for small text */
+    --first:#B4532A; --second:#5E7A55; --hit:#F0DFC0;
+    --serif:Fraunces,Georgia,serif; --sans:'Instrument Sans',system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 24px 64px; background:#fff; color:var(--ink); font:400 15px/1.45 var(--sans); }
+  header, section { max-width:1260px; margin:0 auto; }
+  h1 { margin:0 0 4px; font:500 28px/1.15 var(--serif); }
+  header p { margin:0 0 32px; color:var(--muted); max-width:62ch; }
+  .phones { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,min(390px,100%))); gap:40px 30px; justify-content:center; }
+  figure { margin:0; min-width:0; }
+  figcaption { margin:0 4px 12px; min-height:70px; }
+  figcaption b { display:block; font-weight:500; font-size:16px; }
+  figcaption span { color:var(--muted); font-size:14px; }
+  svg.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; display:block; }
+  svg.i.on { fill:currentColor; }
+
+  .app { background:var(--bg); color:var(--ink); border:1px solid #d8d4cc; overflow:hidden; position:relative; }
+  .phone { width:390px; max-width:100%; height:780px; border-radius:36px; }
+  .app button, .app .field { font:500 15px/1 var(--sans); color:var(--ink); }
+  .icon { width:44px; height:44px; display:grid; place-items:center; border:0; background:none; border-radius:8px; padding:0; }
+  .btn { height:44px; padding:0 16px; border-radius:8px; border:1px solid var(--line); background:var(--surface); display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; }
+  .app .btn.dark { background:var(--ink); border-color:var(--ink); color:var(--bg); }
+  .thumb { position:relative; overflow:hidden; flex:none; background:#2c3a44; }
+  .thumb > svg { width:100%; height:100%; display:block; }
+  .thumb i { position:absolute; right:4px; bottom:4px; padding:2px 4px; border-radius:3px; background:rgba(0,0,0,.75); color:#fff; font:500 11px/1.1 var(--sans); }
+
+  .top { padding:44px 20px 0; display:flex; align-items:center; justify-content:space-between; }
+  .top h2 { margin:0; font:500 26px/1.15 var(--serif); letter-spacing:-.01em; }
+  .sub { padding:4px 20px 14px; color:var(--muted); font-size:14px; border-bottom:1px solid var(--line); }
+  .seg { display:flex; gap:22px; padding:8px 20px 0; border-bottom:1px solid var(--line); color:var(--muted); }
+  .seg span { padding:6px 0 10px; }
+  .seg .on { color:var(--ink); font-weight:500; box-shadow:inset 0 -2px var(--ink); }
+
+  .row { padding:14px 20px 14px 26px; border-bottom:1px solid var(--line); position:relative; }
+  .row:last-of-type { border-bottom:0; }
+  .meta { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; }
+  .q { margin:6px 0 10px; padding-left:11px; border-left:2px solid var(--first); font:400 17px/1.35 var(--serif); }
+  .q.b { border-color:var(--second); }
+  .src { display:flex; gap:11px; align-items:center; }
+  .src .thumb { width:48px; height:48px; border-radius:6px; }
+  .src div:nth-child(2) { min-width:0; flex:1; }
+  .src b { display:block; font-weight:500; font-size:15px; line-height:1.3; }
+  .src small { color:var(--muted); font-size:13px; }
+  .row .icon { margin:-6px -12px -6px 0; }
+  mark { background:var(--hit); color:inherit; border-radius:2px; box-shadow:0 0 0 1px var(--hit); }
+
+  .tabs { position:absolute; inset:auto 0 0; height:62px; padding-bottom:6px; display:flex; border-top:1px solid var(--line); background:var(--bg); color:var(--muted); font-size:14px; }
+  .tabs span { flex:1; display:grid; place-items:center; }
+  .tabs .on { color:var(--ink); font-weight:500; }
+
+  /* link detail */
+  .bar { padding:36px 8px 4px; display:flex; justify-content:space-between; align-items:center; }
+  .detail { padding:0 20px; }
+  .hero { height:197px; border-radius:8px; }
+  .hero i { right:8px; bottom:8px; font-size:13px; padding:3px 6px; }
+  .detail h3 { margin:18px 0 4px; font:500 24px/1.2 var(--serif); letter-spacing:-.01em; }
+  .by { margin:0; color:var(--muted); font-size:14px; }
+  .acts { display:grid; grid-template-columns:1fr auto; gap:8px; margin:18px 0 0; }
+  .tagline { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin:8px 0 14px; font-size:14px; }
+  .tagline a { color:var(--ink); text-underline-offset:3px; text-decoration-color:#bdb6a7; padding:8px 0; }
+  .tagline button { border:0; background:none; padding:8px 0; color:var(--muted); font-weight:400; font-size:14px; }
+  .note { padding:2px 0 2px 13px; border-left:2px solid var(--second); margin-top:18px; }
+  .note.me { border-color:var(--first); }
+  .note small { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; }
+  .note p { margin:3px 0 0; font:400 18px/1.4 var(--serif); }
+  .note u { text-underline-offset:3px; }
+  .notes { border-top:1px solid var(--line); }
+
+  /* search */
+  .searchbar { padding:44px 12px 0 20px; display:flex; align-items:center; gap:4px; }
+  .field { flex:1; min-width:0; height:46px; border-radius:8px; border:1px solid var(--line); background:var(--surface); display:flex; align-items:center; gap:10px; padding:0 12px; }
+  .app .field { font-weight:400; font-size:16px; }
+  .field.focus { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink); }
+  .field svg { color:var(--muted); }
+  .caret { width:1px; height:20px; background:var(--ink); margin-left:-8px; }
+  .filters { display:flex; gap:8px; padding:10px 20px 14px; border-bottom:1px solid var(--line); }
+  .filters .btn { height:40px; padding:0 10px 0 12px; border-radius:6px; font-weight:400; font-size:14px; }
+  .filters .btn.set { border-color:var(--ink); font-weight:500; }
+  .filters svg { width:16px; height:16px; }
+  .count { padding:12px 20px 0 26px; color:var(--muted); font-size:13px; }
+
+  /* tags */
+  .tag { display:flex; justify-content:space-between; align-items:center; min-height:56px; margin:0 20px; border-bottom:1px solid var(--line); font-size:16px; }
+  .tag span { color:var(--muted); font-size:14px; }
+
+  .empty { padding:96px 36px 0; }
+  .empty h3 { margin:0 0 6px; font:500 22px/1.25 var(--serif); }
+  .empty p { margin:0 0 20px; color:var(--muted); }
+
+  /* desktop */
+  .deskwrap { margin-top:56px; }
+  .desk { height:680px; border-radius:12px; display:grid; grid-template-columns:168px 400px minmax(0,1fr); }
+  .desk > * { min-width:0; overflow:hidden; }
+  .nav { border-right:1px solid var(--line); padding:22px 12px; }
+  .nav b { display:block; margin:0 10px 20px; font:500 19px/1 var(--serif); }
+  .nav span { display:flex; align-items:center; height:40px; padding:0 10px; border-radius:6px; color:var(--muted); }
+  .nav .on { background:rgba(32,29,24,.07); color:var(--ink); font-weight:500; }
+  .list { border-right:1px solid var(--line); }
+  .desk .searchbar { padding:16px 8px 0 20px; }
+  .desk .row.sel { background:rgba(32,29,24,.06); }
+  .desk .detail { padding:24px 36px; }
+  .desk .hero { height:250px; }
+  .desk .acts { display:flex; }
+  @media (max-width:480px) { body { padding:24px 12px 48px; } }
+  @media (max-width:1100px) { .deskscroll { overflow-x:auto; } .desk { width:1100px; } }
+  /* space, invites, states */
+  h2.group { margin:64px 0 24px; padding-top:20px; border-top:1px solid var(--line); font:500 23px/1.2 var(--serif); }
+  h2.group:first-of-type { margin-top:0; }
+  .person { display:flex; align-items:center; gap:14px; padding:12px 20px; }
+  .av { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; border:2px solid var(--first); background:var(--surface); font:500 18px/1 var(--serif); flex:none; }
+  .av.b { border-color:var(--second); }
+  .av.none { border:1px dashed #a79f8f; background:none; }
+  .person b, .set b { display:block; font-weight:500; }
+  .person small, .set small { color:var(--muted); font-size:14px; }
+  .set { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:10px 0; margin:0 20px; border-top:1px solid var(--line); }
+  .set svg { color:var(--muted); }
+  .set u, .lnk { text-underline-offset:3px; text-decoration-color:#bdb6a7; color:var(--ink); }
+  .gap { height:20px; }
+  .sw { width:46px; height:28px; border-radius:14px; background:#8A8272; position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; }
+  .sw.on { background:var(--ink); } .sw.on::after { left:21px; }
+  .time { height:44px; padding:0 14px; border-radius:8px; border:1px solid var(--line); background:var(--surface); display:inline-flex; align-items:center; }
+  .hint { margin:0; padding:6px 20px 14px; color:var(--muted); font-size:14px; }
+  .page { padding:0 20px; }
+  .page h3 { margin:0 0 10px; font:500 27px/1.2 var(--serif); letter-spacing:-.01em; }
+  .page p { margin:0 0 14px; color:var(--muted); }
+  .page p.ink { color:var(--ink); }
+  .page .mark { padding:52px 0 96px; font:500 20px/1 var(--serif); }
+  .page ul { margin:18px 0; padding:0; list-style:none; border-top:1px solid var(--line); }
+  .page li { padding:13px 0; border-bottom:1px solid var(--line); }
+  .bottom { position:absolute; inset:auto 20px 28px; display:grid; gap:10px; }
+  .bottom .btn, .sheet .btn.wide { width:100%; height:50px; }
+  .btn.off { background:#dcd7cb !important; border-color:#dcd7cb !important; color:var(--muted) !important; }
+  .label { margin:18px 0 7px; font-size:14px; color:var(--muted); }
+  .code { font:500 32px/1 var(--serif); letter-spacing:.08em; }
+  .invite { margin:14px 20px; padding:18px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+  .invite .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:16px; }
+  .invite p { margin:8px 0 0; color:var(--muted); font-size:14px; }
+  .scrim { position:absolute; inset:0; background:rgba(32,29,24,.35); }
+  .sheet { position:absolute; inset:auto 0 0; padding:10px 20px 26px; background:var(--bg); border-radius:20px 20px 0 0; box-shadow:0 -8px 24px rgba(32,29,24,.12); }
+  .sheet::before { content:""; display:block; width:40px; height:4px; border-radius:2px; background:#cfc9bb; margin:0 auto 20px; }
+  .sheet h3 { margin:0 0 6px; font:500 22px/1.25 var(--serif); }
+  .sheet p { margin:0 0 20px; color:var(--muted); }
+  .sheet .btn.wide + .btn.wide { margin-top:8px; }
+  .opt { display:flex; justify-content:space-between; align-items:center; min-height:50px; border-top:1px solid var(--line); }
+  .opt.on { font-weight:500; }
+  .prev { display:flex; gap:12px; align-items:center; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+  .prev .thumb { width:64px; height:64px; border-radius:6px; }
+  .prev b { display:block; font-weight:500; line-height:1.3; } .prev small { color:var(--muted); font-size:13px; }
+  .area { min-height:92px; padding:12px 14px; border:1px solid var(--line); border-left:2px solid var(--first); border-radius:2px 8px 8px 2px; background:var(--surface); font:400 18px/1.4 var(--serif); }
+  .paste { position:absolute; inset:auto 16px 76px; }
+  .app .paste.field { color:var(--muted); }
+  .banner { margin:0; padding:14px 20px; background:#ECE7DB; border-bottom:1px solid var(--line); font-size:15px; }
+  .banner a { color:var(--ink); text-underline-offset:3px; }
+  .fail { display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:14px; font-weight:500; }
+  .plain { background:#E4E0D6; display:grid; place-items:center; font:500 18px/1 var(--serif); }
+  .sk { background:#E9E5DB; border-radius:4px; height:13px; }
+  .steps { counter-reset:s; }
+  .steps li { display:flex; gap:14px; } .steps li::before { counter-increment:s; content:counter(s); font:500 18px/1.3 var(--serif); }
+  .edit { display:flex; gap:8px; align-items:center; margin:0 8px 8px 20px; }
+  .dialog { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:480px; padding:24px; border-radius:12px; background:var(--bg); }
+  .dialog h3 { margin:0; font:500 22px/1.2 var(--serif); }
+  .dialog .hd { display:flex; justify-content:space-between; align-items:center; margin:-8px -12px 12px 0; }
+  .desk .wide2 { grid-column:2 / -1; padding:32px 40px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:48px; max-width:860px; }
+  .cols .person, .cols .set, .cols .hint { margin-left:0; margin-right:0; padding-left:0; padding-right:0; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+  <symbol id="save" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="city" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#24343f" d="M0 0h160v90H0z"/><circle cx="112" cy="30" r="13" fill="#e8c98d"/><path fill="#3c5563" d="M0 58h18V42h20v14h12V34h22v24h14V46h26v14h16V40h20v18h12v32H0z"/><path fill="#16232b" d="M0 72h30V60h18v12h30V62h26v12h24V64h32v26H0z"/></symbol>
+  <symbol id="hills" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#d9c7a7" d="M0 0h160v90H0z"/><path fill="#a9744f" d="M0 56 40 26l34 26 30-20 56 34v24H0z"/><path fill="#6d4a35" d="M0 74q40-20 80-6t80-4v26H0z"/><path fill="none" stroke="#7d2f1f" stroke-width="4" d="M66 74V52m28 22V52M58 50h44M63 57h34"/></symbol>
+  <symbol id="plane" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#5a4350" d="M0 0h160v90H0z"/><path fill="#83677a" d="M0 62h160v28H0z"/><path fill="none" stroke="#e6d8df" stroke-width="3" d="M20 62V22h34v40m12 0V22h34v40m12 0V22h34v40"/></symbol>
+  <symbol id="cup" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#4b5a4f" d="M0 0h160v90H0z"/><path fill="#e7e2d3" d="M56 34h42v18a17 17 0 0 1-17 17h-8a17 17 0 0 1-17-17z"/><path fill="none" stroke="#e7e2d3" stroke-width="4" d="M98 39h7a7 7 0 0 1 0 15h-8"/><path fill="#36423a" d="M44 74h66v4H44z"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+</svg>
+
+<header>
+  <h1>Your space, invites and problems</h1>
+  <p>The rest of the screens. You are the terracotta line, Ardi is the green one.</p>
+</header>
+
+<section>
+<h2 class="group">Your space</h2>
+<div class="phones">
+
+<figure><figcaption><b>7. Pair</b><span>Both people, the space name and your settings.</span></figcaption>
+<div class="app phone">
+  <div class="top" style="padding-bottom:10px"><h2>Pair</h2></div>
+  <div class="person"><div class="av">M</div><div><b>You</b><small>Since 3 November</small></div></div>
+  <div class="person"><div class="av b">A</div><div><b>Ardi</b><small>Since 4 November</small></div></div>
+  <div class="gap" style="height:10px"></div>
+  <div class="set"><div><small>Space name</small><b>You &amp; Ardi</b></div><u>Rename</u></div>
+  <div class="set">Notifications<svg class="i"><use href="#right"/></svg></div>
+  <div class="set">Share from your phone<svg class="i"><use href="#right"/></svg></div>
+  <div class="set">Log out</div>
+  <div class="set">Leave this space<svg class="i"><use href="#right"/></svg></div>
+  <div class="set">Delete my account<svg class="i"><use href="#right"/></svg></div>
+  <div class="tabs"><span>Feed</span><span>Saved</span><span class="on">Pair</span></div>
+</div></figure>
+
+<figure><figcaption><b>8. Pair, before they join</b><span>The invite stays here until the second place is taken.</span></figcaption>
+<div class="app phone">
+  <div class="top" style="padding-bottom:10px"><h2>Pair</h2></div>
+  <div class="person"><div class="av">M</div><div><b>You</b><small>Since today</small></div></div>
+  <div class="person"><div class="av none"></div><div><b>Nobody here yet</b><small>Send them the invite below</small></div></div>
+  <div class="invite">
+    <div class="code">K7Q F29</div>
+    <p>Works until 30 December. <a class="lnk" href="#">Make a new code</a></p>
+    <div class="btns"><button class="btn dark">Share invite</button><button class="btn">Copy link</button></div>
+  </div>
+  <div class="set"><div><small>Space name</small><b>Your space</b></div><u>Rename</u></div>
+  <div class="set">Notifications<svg class="i"><use href="#right"/></svg></div>
+  <div class="set">Log out</div>
+  <div class="set">Delete my account<svg class="i"><use href="#right"/></svg></div>
+  <div class="tabs"><span>Feed</span><span>Saved</span><span class="on">Pair</span></div>
+</div></figure>
+
+<figure><figcaption><b>9. Notifications</b><span>Quiet hours are off until you turn them on.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button></div>
+  <div class="top" style="padding-top:4px;padding-bottom:14px"><h2>Notifications</h2></div>
+  <div class="set">When Ardi sends a link<span class="sw on"></span></div>
+  <div class="set">When Ardi adds a note<span class="sw on"></span></div>
+  <div class="gap"></div>
+  <div class="set">Quiet hours<span class="sw on"></span></div>
+  <div class="set"><span>From</span><span class="time">22:00</span></div>
+  <div class="set"><span>Until</span><span class="time">07:00</span></div>
+  <p class="hint">Jakarta time. Links that arrive in quiet hours wait in Unseen, without a notification later.</p>
+</div></figure>
+
+<figure><figcaption><b>10. Asking about notifications</b><span>Appears once, after your first link. Never on the first visit.</span></figcaption>
+<div class="app phone">
+  <div class="top"><h2>You &amp; Ardi</h2></div>
+  <div class="seg"><span class="on">All</span><span>Unseen</span><span>Tags</span></div>
+  <div class="row"><div class="meta"><span>You</span><span>Now</span></div><div class="q">for our trip? the Arashiyama section</div>
+    <div class="src"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b>Kyoto in November, a slow itinerary</b><small>kyotojournal.com</small></div></div></div>
+  <div class="scrim"></div>
+  <div class="sheet"><h3>Know when Ardi sends something</h3><p>You get one notification per link or note. You can set quiet hours later.</p>
+    <button class="btn dark wide">Turn on notifications</button><button class="btn wide">Not now</button></div>
+</div></figure>
+
+</div>
+
+<h2 class="group">Invites</h2>
+<div class="phones">
+
+<figure><figcaption><b>11. Opening an invite</b><span>What Ardi sees. Signing in joins the space, with no extra step.</span></figcaption>
+<div class="app phone"><div class="page"><div class="mark">ThreadLink</div>
+  <h3>Maya wants to share links with you</h3>
+  <p>ThreadLink is a shared inbox for two people. You send each other links and say why, so you can find them again later.</p></div>
+  <div class="bottom"><button class="btn dark">Continue with Google</button></div>
+</div></figure>
+
+<figure><figcaption><b>12. Invite no longer works</b><span>Too old, already used, replaced by a new code, or mistyped.</span></figcaption>
+<div class="app phone"><div class="page"><div class="mark">ThreadLink</div>
+  <h3>This invite no longer works</h3>
+  <p>An invite works once, for 7 days, and a new one replaces it. Ask the person who sent it for a new link.</p>
+  <div class="label">Have a newer code?</div>
+  <div style="display:flex;gap:8px"><div class="field" style="color:var(--muted)">6 characters</div><button class="btn" style="height:46px">Join</button></div></div>
+</div></figure>
+
+<figure><figcaption><b>13. Already in a space</b><span>Only appears if your space has links or another person.</span></figcaption>
+<div class="app phone"><div class="page"><div class="mark">ThreadLink</div>
+  <h3>You’re already in a space with Dewi</h3>
+  <p>You can be in one space at a time. To join Ardi, leave your space with Dewi first, then open this invite again.</p></div>
+  <div class="bottom"><button class="btn dark">Go to my space</button><button class="btn">How leaving works</button></div>
+</div></figure>
+
+</div>
+
+<h2 class="group">Adding and sharing</h2>
+<div class="phones">
+
+<figure><figcaption><b>14. Sharing from another app</b><span>You tap Share in YouTube and pick ThreadLink. Only the note is left to write.</span></figcaption>
+<div class="app phone">
+  <div class="bar" style="padding-left:20px"><b style="font:500 22px/1 var(--serif)">Send to Ardi</b><button class="icon" aria-label="Cancel"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="detail" style="padding-top:10px">
+    <div class="prev"><div class="thumb"><svg><use href="#city"/></svg></div><div><b>How Pixar builds a world in 90 seconds</b><small>youtube.com</small></div></div>
+    <div class="label">Note for Ardi, optional</div><div class="area">the light on the rooftops<span class="caret" style="display:inline-block;margin:0 0 -4px 1px"></span></div>
+    <div class="label">Tags</div><div class="field" style="height:46px;color:var(--muted)">Add a tag</div>
+    <div class="tagline"><span class="by">Used before:</span><a href="#">animation</a><a href="#">work ideas</a><a href="#">travel</a></div>
+    <button class="btn dark" style="width:100%;height:50px">Send</button>
+  </div>
+</div></figure>
+
+<figure><figcaption><b>15. Sharing on iPhone</b><span>iPhones don’t let websites into the Share menu, so this page sets up a shortcut.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button></div>
+  <div class="page"><h3>Share from your iPhone</h3><p>Set this up once. After that, you can send links to ThreadLink from the Share menu.</p>
+  <ul class="steps"><li>Tap the button below and add the shortcut</li><li>Open any app and tap Share</li><li>Choose “Send to ThreadLink”</li></ul></div>
+  <div class="bottom"><button class="btn dark">Get the shortcut</button></div>
+</div></figure>
+
+<figure><figcaption><b>16. Choosing a filter</b><span>Opens from “Any type” in search.</span></figcaption>
+<div class="app phone">
+  <div class="searchbar"><div class="field"><svg class="i"><use href="#search"/></svg>kyoto</div><button class="icon" aria-label="Close search"><svg class="i"><use href="#x"/></svg></button></div>
+  <div class="filters"><button class="btn">From anyone<svg class="i"><use href="#down"/></svg></button><button class="btn">Any type<svg class="i"><use href="#down"/></svg></button></div>
+  <div class="scrim"></div>
+  <div class="sheet"><h3 style="margin-bottom:14px">Type of link</h3>
+    <div class="opt on">Any type<svg class="i"><use href="#check"/></svg></div><div class="opt">Videos</div><div class="opt">Reels</div><div class="opt">Podcasts</div><div class="opt">Articles</div><div class="opt">Images</div></div>
+</div></figure>
+
+<figure><figcaption><b>17. Editing tags</b><span>Deleting a tag never deletes its links.</span></figcaption>
+<div class="app phone">
+  <div class="top"><h2>You &amp; Ardi</h2></div>
+  <div class="seg" style="margin-bottom:14px"><span>All</span><span>Unseen 3</span><span class="on">Tags</span><span style="margin-left:auto;color:var(--ink);font-weight:500">Done</span></div>
+  <div class="edit"><div class="field">travel</div><button class="icon" aria-label="Delete travel"><svg class="i"><use href="#trash"/></svg></button></div>
+  <div class="edit"><div class="field focus">work ideas<span class="caret"></span></div><button class="icon" aria-label="Delete work ideas"><svg class="i"><use href="#trash"/></svg></button></div>
+  <div class="edit"><div class="field">kyoto</div><button class="icon" aria-label="Delete kyoto"><svg class="i"><use href="#trash"/></svg></button></div>
+  <div class="edit"><div class="field">animation</div><button class="icon" aria-label="Delete animation"><svg class="i"><use href="#trash"/></svg></button></div>
+  <p class="hint" style="padding-top:12px">Changes apply for Ardi too.</p>
+  <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+</div></figure>
+
+</div>
+
+<h2 class="group">Leaving and deleting</h2>
+<div class="phones">
+
+<figure><figcaption><b>18. Deleting a link</b><span>Only the person who sent a link can delete it.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button><button class="icon" aria-label="More"><svg class="i on"><use href="#more"/></svg></button></div>
+  <div class="detail"><div class="thumb hero"><svg><use href="#hills"/></svg></div><h3>Kyoto in November, a slow itinerary</h3><p class="by">kyotojournal.com, shared by you yesterday</p></div>
+  <div class="scrim"></div>
+  <div class="sheet"><h3>Delete this link?</h3><p>It disappears for both of you, together with the notes on it. This can’t be undone.</p>
+    <button class="btn dark wide">Delete link</button><button class="btn wide">Keep it</button></div>
+</div></figure>
+
+<figure><figcaption><b>19. Leaving the space</b><span>Says exactly what happens before you decide.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button></div>
+  <div class="page"><h3>Leave your space with Ardi?</h3>
+  <ul><li>You lose access to every link and note in it</li><li>Ardi can still read them, but nothing new can be added</li><li>Nobody else can ever join it, so your notes stay between you two</li><li>It’s deleted when Ardi leaves too</li></ul>
+  <p class="ink">You can’t come back to this space.</p></div>
+  <div class="bottom"><button class="btn dark">Leave space</button><button class="btn">Stay</button></div>
+</div></figure>
+
+<figure><figcaption><b>20. After the other person leaves</b><span>Everything can still be read. The paste field is gone.</span></figcaption>
+<div class="app phone">
+  <div class="top" style="padding-bottom:12px"><h2>You &amp; Ardi</h2></div>
+  <p class="banner" style="border-top:1px solid var(--line)">Ardi left on 20 December. You can read everything here, but not add to it. To start a new space, <a href="#">leave this one</a>.</p>
+  <div class="row"><div class="meta"><span>Ardi</span><span>18 Dec</span></div><div class="q b">start at 4:30, the data viz part is insane</div>
+    <div class="src"><div class="thumb"><svg><use href="#city"/></svg></div><div><b>How Pixar builds a world in 90 seconds</b><small>youtube.com</small></div></div></div>
+  <div class="row"><div class="meta"><span>You</span><span>17 Dec</span></div><div class="q">for our trip? the Arashiyama section</div>
+    <div class="src"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b>Kyoto in November, a slow itinerary</b><small>kyotojournal.com</small></div></div></div>
+  <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+</div></figure>
+
+<figure><figcaption><b>21. Deleting your account</b><span>You type a word first, so it can’t happen by accident.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button></div>
+  <div class="page"><h3>Delete your account?</h3>
+  <ul><li>You leave your space with Ardi</li><li>The links you sent are deleted, with Ardi’s notes on them</li><li>Your notes and saved list are deleted</li></ul>
+  <p>It happens right away and can’t be undone. Backup copies are removed later, as the privacy page explains.</p>
+  <div class="label">Type “delete” to confirm</div><div class="field" style="height:46px"></div></div>
+  <div class="bottom"><button class="btn off">Delete my account</button><button class="btn">Keep my account</button></div>
+</div></figure>
+
+</div>
+
+<h2 class="group">Waiting and problems</h2>
+<div class="phones">
+
+<figure><figcaption><b>22. Loading</b><span>The shape of the feed, only when it takes longer than a moment.</span></figcaption>
+<div class="app phone">
+  <div class="top"><h2>You &amp; Ardi</h2></div>
+  <div class="seg"><span class="on">All</span><span>Unseen</span><span>Tags</span></div>
+  <div class="row"><div class="sk" style="width:60px"></div><div class="sk" style="width:88%;height:17px;margin:12px 0"></div><div class="src"><div class="sk" style="width:48px;height:48px;border-radius:6px"></div><div><div class="sk" style="width:80%;margin-bottom:8px"></div><div class="sk" style="width:35%"></div></div></div></div>
+  <div class="row"><div class="sk" style="width:44px"></div><div class="sk" style="width:64%;height:17px;margin:12px 0"></div><div class="src"><div class="sk" style="width:48px;height:48px;border-radius:6px"></div><div><div class="sk" style="width:92%;margin-bottom:8px"></div><div class="sk" style="width:42%"></div></div></div></div>
+  <div class="row"><div class="sk" style="width:60px"></div><div class="sk" style="width:76%;height:17px;margin:12px 0"></div><div class="src"><div class="sk" style="width:48px;height:48px;border-radius:6px"></div><div><div class="sk" style="width:70%;margin-bottom:8px"></div><div class="sk" style="width:30%"></div></div></div></div>
+  <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+</div></figure>
+
+<figure><figcaption><b>23. No connection</b><span>What was already on screen stays. A link that wasn’t sent is kept.</span></figcaption>
+<div class="app phone">
+  <div class="top" style="padding-bottom:12px"><h2>You &amp; Ardi</h2></div>
+  <p class="banner" style="border-top:1px solid var(--line)">You’re offline. New links appear when you’re connected again.</p>
+  <div class="row"><div class="meta"><span>You</span><span>Now</span></div><div class="q">for our trip? the Arashiyama section</div>
+    <div class="src"><div class="thumb plain">K</div><div><b>kyotojournal.com</b><small>Link</small></div></div>
+    <div class="fail">Not sent yet<button class="btn" style="height:40px">Try again</button></div></div>
+  <div class="row"><div class="meta"><span>Ardi</span><span>2h</span></div><div class="q b">start at 4:30, the data viz part is insane</div>
+    <div class="src"><div class="thumb"><svg><use href="#city"/></svg></div><div><b>How Pixar builds a world in 90 seconds</b><small>youtube.com</small></div></div></div>
+  <div class="field paste">Paste a link</div>
+  <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+</div></figure>
+
+<figure><figcaption><b>24. No picture or title</b><span>Some sites don’t share a preview. The note still says what it is.</span></figcaption>
+<div class="app phone">
+  <div class="bar"><button class="icon" aria-label="Back"><svg class="i"><use href="#back"/></svg></button></div>
+  <div class="detail"><div class="thumb plain" style="height:120px;border-radius:8px;font-size:32px">I</div>
+    <h3>Reel on instagram.com</h3><p class="by">Shared by Ardi yesterday. This site gave no preview</p>
+    <div class="acts"><button class="btn dark">Open in Instagram</button><button class="btn"><svg class="i"><use href="#save"/></svg>Save</button></div>
+    <div class="tagline"><button>Add tag</button></div>
+    <div class="notes"><div class="note"><small>Ardi</small><p>this is the pasta place I told you about</p></div>
+    <div class="note me"><small>You</small><p style="color:var(--muted)">Add your note</p></div></div></div>
+</div></figure>
+
+<figure><figcaption><b>25. ThreadLink isn’t answering</b><span>When the problem is on our side.</span></figcaption>
+<div class="app phone">
+  <div class="top"><h2>You &amp; Ardi</h2></div>
+  <div class="empty" style="padding-top:150px"><h3>Your links didn’t load</h3><p>The problem is on our side, not your phone. Try again in a minute.</p><button class="btn">Try again</button></div>
+  <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+</div></figure>
+
+</div>
+
+<h2 class="group">On a computer</h2>
+<figure><figcaption style="min-height:0"><b>26. Adding a link</b><span>A window in the middle instead of a sheet from the bottom.</span></figcaption>
+<div class="deskscroll"><div class="app desk">
+  <div class="nav"><b>ThreadLink</b><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+  <div class="list"><div class="top" style="padding-top:20px"><h2 style="font-size:20px">You &amp; Ardi</h2></div><div class="seg"><span class="on">All</span><span>Unseen 3</span><span>Tags</span></div>
+    <div class="row"><div class="meta"><span>Ardi</span><span>2h</span></div><div class="q b">start at 4:30, the data viz part is insane</div><div class="src"><div class="thumb"><svg><use href="#city"/></svg></div><div><b>How Pixar builds a world in 90 seconds</b><small>youtube.com</small></div></div></div></div>
+  <div class="detail"><div class="thumb hero"><svg><use href="#city"/></svg></div><h3>How Pixar builds a world in 90 seconds</h3></div>
+  <div class="scrim"></div>
+  <div class="dialog"><div class="hd"><h3>Send to Ardi</h3><button class="icon" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+    <div class="field" style="height:46px">https://kyotojournal.com/november</div>
+    <div class="prev" style="margin-top:10px"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b>Kyoto in November, a slow itinerary</b><small>kyotojournal.com</small></div></div>
+    <div class="label">Note for Ardi, optional</div><div class="area">for our trip? the Arashiyama section</div>
+    <div class="label">Tags</div><div class="field" style="height:46px">travel, kyoto</div>
+    <button class="btn dark" style="width:100%;height:46px;margin-top:18px">Send</button></div>
+</div></div></figure>
+
+<figure style="margin-top:48px"><figcaption style="min-height:0"><b>27. Pair and settings</b><span>Everything from 7 and 9 on one page.</span></figcaption>
+<div class="deskscroll"><div class="app desk" style="height:560px">
+  <div class="nav"><b>ThreadLink</b><span>Feed</span><span>Saved</span><span class="on">Pair</span></div>
+  <div class="wide2"><h2 style="margin:0 0 20px;font:500 26px/1.15 var(--serif)">Pair</h2><div class="cols">
+    <div><div class="person"><div class="av">M</div><div><b>You</b><small>Since 3 November</small></div></div><div class="person"><div class="av b">A</div><div><b>Ardi</b><small>Since 4 November</small></div></div>
+      <div class="gap" style="height:10px"></div><div class="set"><div><small>Space name</small><b>You &amp; Ardi</b></div><u>Rename</u></div><div class="set">Log out</div><div class="set">Leave this space<svg class="i"><use href="#right"/></svg></div><div class="set">Delete my account<svg class="i"><use href="#right"/></svg></div></div>
+    <div><b style="display:block;font-weight:500;padding:12px 0 14px">Notifications</b><div class="set">When Ardi sends a link<span class="sw on"></span></div><div class="set">When Ardi adds a note<span class="sw on"></span></div><div class="set">Quiet hours<span class="sw"></span></div><p class="hint">Off. Turn on to choose the hours.</p></div>
+  </div></div>
+</div></div></figure>
+</section>
+
+</body>
+</html>

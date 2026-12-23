@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreadLink: daily screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Instrument+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#F6F4EF; --surface:#FFFFFF; --line:#E4E0D6; --ink:#201D18;
+    --muted:#6B6559; /* December value #7B7468 is slightly too light for small text */
+    --first:#B4532A; --second:#5E7A55; --hit:#F0DFC0;
+    --serif:Fraunces,Georgia,serif; --sans:'Instrument Sans',system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 24px 64px; background:#fff; color:var(--ink); font:400 15px/1.45 var(--sans); }
+  header, section { max-width:1260px; margin:0 auto; }
+  h1 { margin:0 0 4px; font:500 28px/1.15 var(--serif); }
+  header p { margin:0 0 32px; color:var(--muted); max-width:62ch; }
+  .phones { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,min(390px,100%))); gap:40px 30px; justify-content:center; }
+  figure { margin:0; min-width:0; }
+  figcaption { margin:0 4px 12px; min-height:70px; }
+  figcaption b { display:block; font-weight:500; font-size:16px; }
+  figcaption span { color:var(--muted); font-size:14px; }
+  svg.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; display:block; }
+  svg.i.on { fill:currentColor; }
+
+  .app { background:var(--bg); color:var(--ink); border:1px solid #d8d4cc; overflow:hidden; position:relative; }
+  .phone { width:390px; max-width:100%; height:780px; border-radius:36px; }
+  .app button, .app .field { font:500 15px/1 var(--sans); color:var(--ink); }
+  .icon { width:44px; height:44px; display:grid; place-items:center; border:0; background:none; border-radius:8px; padding:0; }
+  .btn { height:44px; padding:0 16px; border-radius:8px; border:1px solid var(--line); background:var(--surface); display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; }
+  .app .btn.dark { background:var(--ink); border-color:var(--ink); color:var(--bg); }
+  .thumb { position:relative; overflow:hidden; flex:none; background:#2c3a44; }
+  .thumb > svg { width:100%; height:100%; display:block; }
+  .thumb i { position:absolute; right:4px; bottom:4px; padding:2px 4px; border-radius:3px; background:rgba(0,0,0,.75); color:#fff; font:500 11px/1.1 var(--sans); }
+
+  .top { padding:44px 20px 0; display:flex; align-items:center; justify-content:space-between; }
+  .top h2 { margin:0; font:500 26px/1.15 var(--serif); letter-spacing:-.01em; }
+  .sub { padding:4px 20px 14px; color:var(--muted); font-size:14px; border-bottom:1px solid var(--line); }
+  .seg { display:flex; gap:22px; padding:8px 20px 0; border-bottom:1px solid var(--line); color:var(--muted); }
+  .seg span { padding:6px 0 10px; }
+  .seg .on { color:var(--ink); font-weight:500; box-shadow:inset 0 -2px var(--ink); }
+
+  .row { padding:14px 20px 14px 26px; border-bottom:1px solid var(--line); position:relative; }
+  .row:last-of-type { border-bottom:0; }
+  .meta { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; }
+  .q { margin:6px 0 10px; padding-left:11px; border-left:2px solid var(--first); font:400 17px/1.35 var(--serif); }
+  .q.b { border-color:var(--second); }
+  .src { display:flex; gap:11px; align-items:center; }
+  .src .thumb { width:48px; height:48px; border-radius:6px; }
+  .src div:nth-child(2) { min-width:0; flex:1; }
+  .src b { display:block; font-weight:500; font-size:15px; line-height:1.3; }
+  .src small { color:var(--muted); font-size:13px; }
+  .row .icon { margin:-6px -12px -6px 0; }
+  mark { background:var(--hit); color:inherit; border-radius:2px; box-shadow:0 0 0 1px var(--hit); }
+
+  .tabs { position:absolute; inset:auto 0 0; height:62px; padding-bottom:6px; display:flex; border-top:1px solid var(--line); background:var(--bg); color:var(--muted); font-size:14px; }
+  .tabs span { flex:1; display:grid; place-items:center; }
+  .tabs .on { color:var(--ink); font-weight:500; }
+
+  /* link detail */
+  .bar { padding:36px 8px 4px; display:flex; justify-content:space-between; align-items:center; }
+  .detail { padding:0 20px; }
+  .hero { height:197px; border-radius:8px; }
+  .hero i { right:8px; bottom:8px; font-size:13px; padding:3px 6px; }
+  .detail h3 { margin:18px 0 4px; font:500 24px/1.2 var(--serif); letter-spacing:-.01em; }
+  .by { margin:0; color:var(--muted); font-size:14px; }
+  .acts { display:grid; grid-template-columns:1fr auto; gap:8px; margin:18px 0 0; }
+  .tagline { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin:8px 0 14px; font-size:14px; }
+  .tagline a { color:var(--ink); text-underline-offset:3px; text-decoration-color:#bdb6a7; padding:8px 0; }
+  .tagline button { border:0; background:none; padding:8px 0; color:var(--muted); font-weight:400; font-size:14px; }
+  .note { padding:2px 0 2px 13px; border-left:2px solid var(--second); margin-top:18px; }
+  .note.me { border-color:var(--first); }
+  .note small { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; }
+  .note p { margin:3px 0 0; font:400 18px/1.4 var(--serif); }
+  .note u { text-underline-offset:3px; }
+  .notes { border-top:1px solid var(--line); }
+
+  /* search */
+  .searchbar { padding:44px 12px 0 20px; display:flex; align-items:center; gap:4px; }
+  .field { flex:1; min-width:0; height:46px; border-radius:8px; border:1px solid var(--line); background:var(--surface); display:flex; align-items:center; gap:10px; padding:0 12px; }
+  .app .field { font-weight:400; font-size:16px; }
+  .field.focus { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink); }
+  .field svg { color:var(--muted); }
+  .caret { width:1px; height:20px; background:var(--ink); margin-left:-8px; }
+  .filters { display:flex; gap:8px; padding:10px 20px 14px; border-bottom:1px solid var(--line); }
+  .filters .btn { height:40px; padding:0 10px 0 12px; border-radius:6px; font-weight:400; font-size:14px; }
+  .filters .btn.set { border-color:var(--ink); font-weight:500; }
+  .filters svg { width:16px; height:16px; }
+  .count { padding:12px 20px 0 26px; color:var(--muted); font-size:13px; }
+
+  /* tags */
+  .tag { display:flex; justify-content:space-between; align-items:center; min-height:56px; margin:0 20px; border-bottom:1px solid var(--line); font-size:16px; }
+  .tag span { color:var(--muted); font-size:14px; }
+
+  .empty { padding:96px 36px 0; }
+  .empty h3 { margin:0 0 6px; font:500 22px/1.25 var(--serif); }
+  .empty p { margin:0 0 20px; color:var(--muted); }
+
+  /* desktop */
+  .deskwrap { margin-top:56px; }
+  .desk { height:680px; border-radius:12px; display:grid; grid-template-columns:168px 400px minmax(0,1fr); }
+  .desk > * { min-width:0; overflow:hidden; }
+  .nav { border-right:1px solid var(--line); padding:22px 12px; }
+  .nav b { display:block; margin:0 10px 20px; font:500 19px/1 var(--serif); }
+  .nav span { display:flex; align-items:center; height:40px; padding:0 10px; border-radius:6px; color:var(--muted); }
+  .nav .on { background:rgba(32,29,24,.07); color:var(--ink); font-weight:500; }
+  .list { border-right:1px solid var(--line); }
+  .desk .searchbar { padding:16px 8px 0 20px; }
+  .desk .row.sel { background:rgba(32,29,24,.06); }
+  .desk .detail { padding:24px 36px; }
+  .desk .hero { height:250px; }
+  .desk .acts { display:flex; }
+  @media (max-width:480px) { body { padding:24px 12px 48px; } }
+  @media (max-width:1100px) { .deskscroll { overflow-x:auto; } .desk { width:1100px; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+  <symbol id="save" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="city" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#24343f" d="M0 0h160v90H0z"/><circle cx="112" cy="30" r="13" fill="#e8c98d"/><path fill="#3c5563" d="M0 58h18V42h20v14h12V34h22v24h14V46h26v14h16V40h20v18h12v32H0z"/><path fill="#16232b" d="M0 72h30V60h18v12h30V62h26v12h24V64h32v26H0z"/></symbol>
+  <symbol id="hills" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#d9c7a7" d="M0 0h160v90H0z"/><path fill="#a9744f" d="M0 56 40 26l34 26 30-20 56 34v24H0z"/><path fill="#6d4a35" d="M0 74q40-20 80-6t80-4v26H0z"/><path fill="none" stroke="#7d2f1f" stroke-width="4" d="M66 74V52m28 22V52M58 50h44M63 57h34"/></symbol>
+  <symbol id="plane" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#5a4350" d="M0 0h160v90H0z"/><path fill="#83677a" d="M0 62h160v28H0z"/><path fill="none" stroke="#e6d8df" stroke-width="3" d="M20 62V22h34v40m12 0V22h34v40m12 0V22h34v40"/></symbol>
+  <symbol id="cup" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><path fill="#4b5a4f" d="M0 0h160v90H0z"/><path fill="#e7e2d3" d="M56 34h42v18a17 17 0 0 1-17 17h-8a17 17 0 0 1-17-17z"/><path fill="none" stroke="#e7e2d3" stroke-width="4" d="M98 39h7a7 7 0 0 1 0 15h-8"/><path fill="#36423a" d="M44 74h66v4H44z"/></symbol>
+</svg>
+
+<header>
+  <h1>Daily screens</h1>
+  <p>New screens in the December style. You are the terracotta line, Ardi is the green one.</p>
+</header>
+
+<section class="phones">
+
+  <figure>
+    <figcaption><b>1. Link detail</b><span>Opens when you tap a link. The notes come right after the button.</span></figcaption>
+    <div class="app phone">
+      <div class="bar">
+        <button class="icon" aria-label="Back to feed"><svg class="i"><use href="#back"/></svg></button>
+      </div>
+      <div class="detail">
+        <div class="thumb hero"><svg><use href="#city"/></svg><i>12:40</i></div>
+        <h3>How Pixar builds a world in 90 seconds</h3>
+        <p class="by">youtube.com, shared by Ardi 2 hours ago</p>
+        <div class="acts">
+          <button class="btn dark">Open in YouTube</button>
+          <button class="btn"><svg class="i on"><use href="#save"/></svg>Saved</button>
+        </div>
+        <div class="tagline"><a href="#">animation</a><a href="#">work ideas</a><button>Add tag</button></div>
+        <div class="notes">
+          <div class="note"><small>Ardi</small><p>start at 4:30, the data viz part is insane</p></div>
+          <div class="note me"><small>You<u>Edit</u></small><p>the light on the rooftops. let’s try this for the poster</p></div>
+        </div>
+        <p class="by" style="margin-top:22px">Ardi saved this too</p>
+      </div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption><b>2. Search</b><span>Looks in titles, notes and sites. Filter by who sent it and what kind of link it is.</span></figcaption>
+    <div class="app phone">
+      <div class="searchbar">
+        <div class="field focus"><svg class="i"><use href="#search"/></svg>kyoto<span class="caret"></span></div>
+        <button class="icon" aria-label="Close search"><svg class="i"><use href="#x"/></svg></button>
+      </div>
+      <div class="filters">
+        <button class="btn">From anyone<svg class="i"><use href="#down"/></svg></button>
+        <button class="btn">Any type<svg class="i"><use href="#down"/></svg></button>
+      </div>
+      <div class="count">3 links</div>
+      <div class="row">
+        <div class="meta"><span>You</span><span>Yesterday</span></div>
+        <div class="q">for our trip? the Arashiyama section</div>
+        <div class="src"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b><mark>Kyoto</mark> in November, a slow itinerary</b><small>kyotojournal.com</small></div></div>
+      </div>
+      <div class="row">
+        <div class="meta"><span>Ardi</span><span>12 Dec</span></div>
+        <div class="q b">the owner trained in <mark>Kyoto</mark>, we should go on a Sunday</div>
+        <div class="src"><div class="thumb"><svg><use href="#cup"/></svg></div><div><b>The quiet economics of cafes</b><small>Podcast, 48 min</small></div></div>
+      </div>
+      <div class="row">
+        <div class="meta"><span>You</span><span>28 Nov</span></div>
+        <div class="src" style="margin-top:8px"><div class="thumb"><svg><use href="#plane"/></svg></div><div><b>Osaka to <mark>Kyoto</mark> without the rush hour</b><small>japan-guide.com</small></div></div>
+      </div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption><b>3. Search with no match</b><span>Says why nothing is there and offers one way out.</span></figcaption>
+    <div class="app phone">
+      <div class="searchbar">
+        <div class="field"><svg class="i"><use href="#search"/></svg>ramen</div>
+        <button class="icon" aria-label="Close search"><svg class="i"><use href="#x"/></svg></button>
+      </div>
+      <div class="filters">
+        <button class="btn set">From Ardi<svg class="i"><use href="#down"/></svg></button>
+        <button class="btn set">Videos<svg class="i"><use href="#down"/></svg></button>
+      </div>
+      <div class="empty">
+        <h3>No videos from Ardi match “ramen”</h3>
+        <p>2 other links in your space do.</p>
+        <button class="btn">Show all 2</button>
+      </div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption><b>4. Saved</b><span>Your own list. Tap the bookmark to take a link off it.</span></figcaption>
+    <div class="app phone">
+      <div class="top"><h2>Saved</h2></div>
+      <div class="sub">Links you saved. Ardi has a separate list</div>
+      <div class="row">
+        <div class="meta"><span>Ardi</span><span>2h</span></div>
+        <div class="q b">start at 4:30, the data viz part is insane</div>
+        <div class="src"><div class="thumb"><svg><use href="#city"/></svg></div><div><b>How Pixar builds a world in 90 seconds</b><small>youtube.com</small></div><button class="icon" aria-label="Remove from saved"><svg class="i on"><use href="#save"/></svg></button></div>
+      </div>
+      <div class="row">
+        <div class="meta"><span>You</span><span>Yesterday</span></div>
+        <div class="q">for our trip? the Arashiyama section</div>
+        <div class="src"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b>Kyoto in November, a slow itinerary</b><small>kyotojournal.com</small></div><button class="icon" aria-label="Remove from saved"><svg class="i on"><use href="#save"/></svg></button></div>
+      </div>
+      <div class="row">
+        <div class="meta"><span>You</span><span>Sunday</span></div>
+        <div class="q">read this on the plane</div>
+        <div class="src"><div class="thumb"><svg><use href="#plane"/></svg></div><div><b>Why every airport looks the same</b><small>nytimes.com</small></div><button class="icon" aria-label="Remove from saved"><svg class="i on"><use href="#save"/></svg></button></div>
+      </div>
+      <div class="tabs"><span>Feed</span><span class="on">Saved</span><span>Pair</span></div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption><b>5. Tags</b><span>Shared by both of you. Tap one to see its links; Edit renames or deletes.</span></figcaption>
+    <div class="app phone">
+      <div class="top"><h2>You &amp; Ardi</h2><button class="icon" aria-label="Search" style="margin-right:-12px"><svg class="i"><use href="#search"/></svg></button></div>
+      <div class="seg"><span>All</span><span>Unseen 3</span><span class="on">Tags</span><span style="margin-left:auto">Edit</span></div>
+      <div class="tag">travel<span>14</span></div>
+      <div class="tag">work ideas<span>9</span></div>
+      <div class="tag">kyoto<span>6</span></div>
+      <div class="tag">animation<span>5</span></div>
+      <div class="tag">to cook<span>4</span></div>
+      <div class="tag">music<span>2</span></div>
+      <div class="tabs"><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+    </div>
+  </figure>
+
+</section>
+
+<section class="deskwrap">
+  <figure>
+    <figcaption style="min-height:0"><b>6. Search on a computer</b><span>Results stay in the middle while you read a link on the right.</span></figcaption>
+    <div class="deskscroll">
+    <div class="app desk">
+      <div class="nav"><b>ThreadLink</b><span class="on">Feed</span><span>Saved</span><span>Pair</span></div>
+      <div class="list">
+        <div class="searchbar">
+          <div class="field focus"><svg class="i"><use href="#search"/></svg>kyoto<span class="caret"></span></div>
+          <button class="icon" aria-label="Close search"><svg class="i"><use href="#x"/></svg></button>
+        </div>
+        <div class="filters">
+          <button class="btn">From anyone<svg class="i"><use href="#down"/></svg></button>
+          <button class="btn">Any type<svg class="i"><use href="#down"/></svg></button>
+        </div>
+        <div class="row sel">
+          <div class="meta"><span>You</span><span>Yesterday</span></div>
+          <div class="q">for our trip? the Arashiyama section</div>
+          <div class="src"><div class="thumb"><svg><use href="#hills"/></svg></div><div><b><mark>Kyoto</mark> in November, a slow itinerary</b><small>kyotojournal.com</small></div></div>
+        </div>
+        <div class="row">
+          <div class="meta"><span>Ardi</span><span>12 Dec</span></div>
+          <div class="q b">the owner trained in <mark>Kyoto</mark>, we should go on a Sunday</div>
+          <div class="src"><div class="thumb"><svg><use href="#cup"/></svg></div><div><b>The quiet economics of cafes</b><small>Podcast, 48 min</small></div></div>
+        </div>
+        <div class="row">
+          <div class="meta"><span>You</span><span>28 Nov</span></div>
+          <div class="src" style="margin-top:8px"><div class="thumb"><svg><use href="#plane"/></svg></div><div><b>Osaka to <mark>Kyoto</mark> without the rush hour</b><small>japan-guide.com</small></div></div>
+        </div>
+      </div>
+      <div class="detail">
+        <div class="thumb hero"><svg><use href="#hills"/></svg></div>
+        <h3>Kyoto in November, a slow itinerary</h3>
+        <p class="by">kyotojournal.com, shared by you yesterday</p>
+        <div class="acts">
+          <button class="btn dark">Open link</button>
+          <button class="btn"><svg class="i on"><use href="#save"/></svg>Saved</button>
+        </div>
+        <div class="tagline"><a href="#">travel</a><a href="#">kyoto</a><button>Add tag</button></div>
+        <div class="notes">
+          <div class="note me"><small>You<u>Edit</u></small><p>for our trip? the Arashiyama section</p></div>
+          <div class="note"><small>Ardi</small><p>yes. and the moss temple, it needs booking early</p></div>
+        </div>
+      </div>
+    </div>
+    </div>
+  </figure>
+</section>
+
+</body>
+</html>
