@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks .githooks/commit-msg against messages it must accept and reject.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 msg=$(mktemp)
 trap 'rm -f "$msg"' EXIT

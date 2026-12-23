@@ -10,3 +10,8 @@ test("forwards /api to the API without the prefix", async () => {
 test("builds a standalone server", () => {
   expect(nextConfig.output).toBe("standalone");
 });
+
+test("does not let next dev write AGENTS.md into the repo", () => {
+  expect(nextConfig.agentRules).toBe(false);
+  expect(nextConfig.experimental?.agentUpgrade).toBe(false);
+});

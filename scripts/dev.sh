@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Runs the API and the web app together. Ctrl+C stops both, and so does
+# either one failing. Use it through `make dev`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for port in "$API_PORT" "$WEB_PORT"; do
+  if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
+    echo "Port $port is already in use. Stop that program, or choose others:"
+    echo "  make dev API_PORT=8081 WEB_PORT=3001"
+    exit 1
+  fi
+done
+
+(cd apps/api && go build -o bin/api ./cmd/api)
+[[ -d apps/web/node_modules ]] || (cd apps/web && npm ci --no-audit --no-fund)
+
+pids=()
+stop() {
+  trap - EXIT INT TERM
+  kill "${pids[@]}" 2> /dev/null || true
+  wait 2> /dev/null || true
+}
+trap stop EXIT
+trap 'exit 0' INT TERM
+
+APP_ENV=development PORT="$API_PORT" apps/api/bin/api &
+pids+=($!)
+(cd apps/web && API_INTERNAL_URL="http://localhost:$API_PORT" exec node_modules/.bin/next dev --port "$WEB_PORT") &
+pids+=($!)
+
+# bash 3 on macOS has no `wait -n`.
+while kill -0 "${pids[0]}" 2> /dev/null && kill -0 "${pids[1]}" 2> /dev/null; do
+  sleep 1
+done
+echo "The API or the web app stopped, stopping the other."
+exit 1

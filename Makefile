@@ -1,0 +1,43 @@
+# make check runs what CI runs. make dev runs the app on this computer.
+
+# Whichever form of Compose is installed.
+COMPOSE ?= $(shell docker compose version >/dev/null 2>&1 && echo docker compose || echo docker-compose)
+
+export DB_PORT ?= 5434
+export API_PORT ?= 8080
+export WEB_PORT ?= 3000
+
+LOCAL_DB = postgres://threadlink:threadlink@localhost:$(DB_PORT)/threadlink?sslmode=disable
+
+.PHONY: check check-hooks check-api check-web db dev up down
+
+check: check-hooks check-api check-web
+
+check-hooks:
+	bash scripts/test-commit-msg.sh
+
+check-api: export TEST_DATABASE_URL ?= $(LOCAL_DB)
+check-api:
+	cd apps/api && golangci-lint run ./...
+	cd apps/api && go vet ./...
+	cd apps/api && go test -race ./...
+
+check-web:
+	cd apps/web && npm ci --no-audit --no-fund
+	cd apps/web && npm run lint
+	cd apps/web && npm run typecheck
+	cd apps/web && npm test
+	cd apps/web && npm run build
+
+db:
+	$(COMPOSE) up -d --wait db
+
+dev: export DATABASE_URL = $(LOCAL_DB)
+dev: db
+	./scripts/dev.sh
+
+up:
+	$(COMPOSE) up -d --build --wait
+
+down:
+	$(COMPOSE) down
