@@ -35,9 +35,12 @@ if [[ -n "$shots" ]]; then
       continue
     fi
     to="pr-$PR/run-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}/$name"
-    base64 < "qa-artifacts/$name" | tr -d '\n' |
+    if ! base64 < "qa-artifacts/$name" | tr -d '\n' |
       jq -Rs --arg m "chore(qa): add a screenshot for #$PR" '{message: $m, branch: "qa-screenshots", content: .}' |
-      gh api -X PUT "repos/$GH_REPO/contents/$to" --input - > /dev/null
+      gh api -X PUT "repos/$GH_REPO/contents/$to" --input - > /dev/null; then
+      echo "::warning::Could not upload the screenshot $file"
+      continue
+    fi
     printf '\n**%s**\n\n![%s](https://raw.githubusercontent.com/%s/qa-screenshots/%s)\n' \
       "$caption" "$caption" "$GH_REPO" "$to" >> "$body"
   done <<< "$shots"

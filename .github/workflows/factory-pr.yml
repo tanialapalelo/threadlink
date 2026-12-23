@@ -29,12 +29,15 @@ permissions: {}
 
 env:
   PR: ${{ inputs.pr_number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   GH_REPO: ${{ github.repository }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
   gate:
     name: Gate
+    # Also after a failed check, which is what a fix round is for.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -116,6 +119,7 @@ jobs:
             The app runs at http://localhost:3000.
           claude_args: |
             --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
             --max-turns 90
             --mcp-config .github/factory/qa-mcp.json
             --allowedTools "mcp__person_a__*,mcp__person_b__*,Read,Glob,Grep,Bash(curl:*),Bash(ls:*)"
@@ -177,6 +181,7 @@ jobs:
             Compare with origin/main. HEAD is the pull request merged into it.
           claude_args: |
             --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
             --max-turns 80
             --allowedTools "Read,Glob,Grep,Task,Skill,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)"
             --disallowedTools "Edit,Write,NotebookEdit"
@@ -199,43 +204,53 @@ jobs:
       pull-requests: write
     outputs:
       next: ${{ steps.decide.outputs.next }}
+      # Empty when the round could not be counted. Then there is no fix, or the
+      # rounds would never run out.
       round: ${{ steps.count.outputs.round }}
     env:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       MODEL: ${{ needs.gate.outputs.model }}
-      ROUND: ${{ needs.gate.outputs.round }}
+      BOT: ${{ needs.gate.outputs.bot }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+      # Ask again: "Re-run failed jobs" does not run the gate a second time, and
+      # by then a fix may have been pushed or a round used.
+      - id: now
+        run: .github/factory/scripts/gate.sh
       # Decide and count first: a crash below must not give a round for free.
       - id: decide
+        if: steps.now.outputs.go == 'true'
         env:
+          ROUND: ${{ steps.now.outputs.round }}
           CHECKS_PASSED: ${{ inputs.checks_passed }}
           QA_VERDICT: ${{ needs.qa.outputs.verdict }}
           REVIEW_VERDICT: ${{ needs.review.outputs.verdict }}
         run: .github/factory/scripts/decide.sh
       - id: count
         if: steps.decide.outputs.next == 'fix'
+        env:
+          ROUND: ${{ steps.now.outputs.round }}
         run: |
           gh pr edit "$PR" --add-label "fix-round-$((ROUND + 1))"
           echo "round=$((ROUND + 1))" >> "$GITHUB_OUTPUT"
-      - if: needs.qa.result != 'skipped'
+      - if: steps.now.outputs.go == 'true' && needs.qa.result != 'skipped'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: qa-artifacts
           path: qa-artifacts
       - name: Post the QA report
-        if: always() && needs.qa.result != 'skipped'
+        if: always() && steps.now.outputs.go == 'true' && needs.qa.result != 'skipped'
         env:
           VERDICT: ${{ needs.qa.outputs.verdict }}
           REPORT: ${{ needs.qa.outputs.report }}
         run: .github/factory/scripts/publish-qa.sh
       - name: Post the review
-        if: always() && needs.review.result != 'skipped'
+        if: always() && steps.now.outputs.go == 'true' && needs.review.result != 'skipped'
         env:
           VERDICT: ${{ needs.review.outputs.verdict }}
           REPORT: ${{ needs.review.outputs.report }}
@@ -249,7 +264,7 @@ jobs:
   fix:
     name: Fix round
     needs: [gate, qa, review, report]
-    if: always() && needs.report.outputs.next == 'fix'
+    if: always() && needs.report.outputs.next == 'fix' && needs.report.outputs.round != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -270,7 +285,6 @@ jobs:
           --health-interval 3s --health-timeout 3s --health-retries 20
     outputs:
       answer: ${{ steps.claude.outputs.structured_output }}
-      base: ${{ steps.base.outputs.sha }}
       commits: ${{ steps.bundle.outputs.commits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -312,6 +326,7 @@ jobs:
             Pull request: #${{ inputs.pr_number }}. Ticket: #${{ needs.gate.outputs.issue }}.
           claude_args: |
             --model ${{ needs.gate.outputs.model }}
+            --permission-mode default
             --max-turns 80
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make:*),Bash(go:*),Bash(gofmt:*),Bash(golangci-lint:*),Bash(npm:*),Bash(npx vitest:*),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git rm:*),Bash(git mv:*),Bash(ls:*),Bash(mkdir:*)"
             --disallowedTools "Bash(git push:*),Bash(gh:*)"
@@ -337,7 +352,7 @@ jobs:
   fix-publish:
     name: Check and push the fix
     needs: [gate, report, fix]
-    if: always() && needs.report.outputs.next == 'fix'
+    if: always() && needs.report.outputs.next == 'fix' && needs.report.outputs.round != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -365,13 +380,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fix-commits
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/agent
       - name: Check the commits
-        env:
-          BASE: ${{ needs.fix.outputs.base }}
-        run: |
-          git fetch "$RUNNER_TEMP/agent.bundle" "HEAD:refs/heads/$BRANCH"
-          .github/factory/scripts/check-commits.sh "$BASE" "$BRANCH"
+        run: .github/factory/scripts/take-commits.sh "$RUNNER_TEMP/agent/agent.bundle" "$BRANCH" "$BRANCH"
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:

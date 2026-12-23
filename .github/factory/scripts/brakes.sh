@@ -24,8 +24,10 @@ case "$(jq -r .author_association <<< "$ticket")" in
   *) stop "This ticket was written by someone without access to this repository. Write your own ticket with what you want built." ;;
 esac
 
+# Not from forks: otherwise anyone could stop the factory with a branch name.
 open=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" |
-  jq -rs 'add // [] | [.[] | select(.head.ref | startswith("agent/")) | "#\(.number)"] | join(", ")')
+  jq -rs --arg repo "$GH_REPO" 'add // []
+    | [.[] | select(.head.repo.full_name == $repo and (.head.ref | startswith("agent/"))) | "#\(.number)"] | join(", ")')
 [[ -z "$open" ]] || stop "Agent PR $open is still open, and the factory works on one ticket at a time."
 
 model=sonnet

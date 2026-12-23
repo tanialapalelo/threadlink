@@ -42,6 +42,8 @@ Blocking is set with GitHub's own dependencies, using the blocker's database ID,
 
 ## What happens after the label
 
+Label one ticket at a time. A second one waits, and a third pushes the second out of the queue without a message.
+
 1. The Developer says on the ticket that it started, then opens a pull request.
 2. The checks run. When they pass, QA tries the app and the Reviewer reads the code. Both write a comment.
 3. If something fails, the Developer gets another round, at most two.
@@ -53,7 +55,7 @@ Blocking is set with GitHub's own dependencies, using the blocker's database ID,
 | "stopped without opening a pull request" | Open the run. Usually the ticket is unclear: improve it and add the label again |
 | "could not build this ticket" | Do what it asks for, then add the label again |
 | "QA: no result" or "Review: no result" | Open the run and choose "Re-run failed jobs". If the log says it ran out of turns, raise `--max-turns` in the workflow first |
-| "Fix round: nothing pushed" | The factory waits. Open the run, repair it by hand, or close the pull request and improve the ticket |
+| "Fix round: nothing pushed" | The factory waits. If the summary says that the findings are wrong, decide who is right. Open the run, repair it by hand, or close the pull request and improve the ticket |
 | `needs-human` | The same. The comment says how to let the factory try again |
 
 The instructions of each agent are in `.github/factory/`, and the rules the workflows follow are tested by `scripts/test-factory.sh`.
