@@ -26,6 +26,8 @@ services:
     environment:
       APP_ENV: development
       DATABASE_URL: postgres://threadlink:threadlink@db:5432/threadlink?sslmode=disable
+      # Fake and public, for this computer only. Production sets its own.
+      JWT_SIGNING_KEY: local-only-fake-signing-key-not-secret # gitleaks:allow
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:

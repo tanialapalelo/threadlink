@@ -6,20 +6,33 @@ import (
 	"fmt"
 )
 
+// MinSigningKeyBytes is the shortest JWT_SIGNING_KEY the API accepts.
+const MinSigningKeyBytes = 32
+
 // Config holds the API's settings.
 type Config struct {
 	Port        string
 	DatabaseURL string
 	AppEnv      string // production, development or test
+
+	// JWTSigningKey signs access tokens with HS256.
+	JWTSigningKey string
+	// GoogleClientID is the audience a Google ID token must have. Empty only
+	// outside production, and then Google sign-in is off.
+	GoogleClientID string
+	// TestLogin turns on POST /auth/test-login. Never in production.
+	TestLogin bool
 }
 
 // Load reads the settings through getenv. AppEnv defaults to production, so a
 // forgotten setting is the safe one.
 func Load(getenv func(string) string) (Config, error) {
 	c := Config{
-		Port:        withDefault(getenv("PORT"), "8080"),
-		DatabaseURL: getenv("DATABASE_URL"),
-		AppEnv:      withDefault(getenv("APP_ENV"), "production"),
+		Port:           withDefault(getenv("PORT"), "8080"),
+		DatabaseURL:    getenv("DATABASE_URL"),
+		AppEnv:         withDefault(getenv("APP_ENV"), "production"),
+		JWTSigningKey:  getenv("JWT_SIGNING_KEY"),
+		GoogleClientID: getenv("GOOGLE_CLIENT_ID"),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
@@ -28,6 +41,23 @@ func Load(getenv func(string) string) (Config, error) {
 	case "production", "development", "test":
 	default:
 		return Config{}, fmt.Errorf("APP_ENV is %q, want production, development or test", c.AppEnv)
+	}
+	if len(c.JWTSigningKey) < MinSigningKeyBytes {
+		return Config{}, fmt.Errorf("JWT_SIGNING_KEY is shorter than %d bytes", MinSigningKeyBytes)
+	}
+	production := c.AppEnv == "production"
+	if production && c.GoogleClientID == "" {
+		return Config{}, errors.New("GOOGLE_CLIENT_ID is not set")
+	}
+	switch v := getenv("TEST_LOGIN"); v {
+	case "", "false":
+	case "true":
+		if production {
+			return Config{}, errors.New("TEST_LOGIN=true is not allowed when APP_ENV is production")
+		}
+		c.TestLogin = true
+	default:
+		return Config{}, fmt.Errorf("TEST_LOGIN is %q, want true or false", v)
 	}
 	return c, nil
 }

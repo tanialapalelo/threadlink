@@ -24,7 +24,9 @@ stop() {
 trap stop EXIT
 trap 'exit 0' INT TERM
 
-APP_ENV=development PORT="$API_PORT" apps/api/bin/api &
+# Fake and public, for this computer only.
+signing_key="${JWT_SIGNING_KEY:-local-only-fake-signing-key-not-secret}" # gitleaks:allow
+APP_ENV=development PORT="$API_PORT" JWT_SIGNING_KEY="$signing_key" apps/api/bin/api &
 pids+=($!)
 (cd apps/web && API_INTERNAL_URL="http://localhost:$API_PORT" exec node_modules/.bin/next dev --port "$WEB_PORT") &
 pids+=($!)
