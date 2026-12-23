@@ -1,7 +1,9 @@
+import { t } from "@/lib/messages";
+
 export default function Home() {
   return (
     <main>
-      <h1>ThreadLink</h1>
+      <h1>{t("app.name")}</h1>
     </main>
   );
 }

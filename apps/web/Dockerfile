@@ -7,6 +7,9 @@ RUN npm ci --no-audit --no-fund
 COPY next.config.ts postcss.config.mjs tsconfig.json ./
 COPY public ./public
 COPY app ./app
+COPY components ./components
+COPY lib ./lib
+COPY messages ./messages
 # Next.js fixes where /api goes when it builds.
 ARG API_INTERNAL_URL=http://api:8080
 ENV API_INTERNAL_URL=${API_INTERNAL_URL}

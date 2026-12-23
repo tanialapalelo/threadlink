@@ -1,0 +1,36 @@
+/* Generated from packages/design-tokens/tokens.json. Do not edit by hand. */
+@theme {
+  --color-bg: #F6F4EF;
+  --color-surface: #FFFFFF;
+  --color-line: #E4E0D6;
+  --color-ink: #201D18;
+  --color-muted: #6B6559;
+  --color-person-first: #B4532A;
+  --color-person-second: #5E7A55;
+  --color-hit: #F0DFC0;
+  --color-notice: #ECE7DB;
+  --color-placeholder: #E9E5DB;
+  --color-tile: #E4E0D6;
+  --color-control-off: #8A8272;
+  --color-disabled: #DCD7CB;
+  --color-scrim: rgba(32, 29, 24, 0.35);
+  --font-serif: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-instrument-sans), system-ui, sans-serif;
+  --text-headline: 28px;
+  --text-headline--line-height: 32px;
+  --text-note: 18px;
+  --text-note--line-height: 24px;
+  --text-note-row: 16px;
+  --text-note-row--line-height: 22px;
+  --text-title: 16px;
+  --text-title--line-height: 22px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+  --radius-control: 6px;
+  --radius-input: 8px;
+  --radius-frame: 12px;
+  --radius-sheet: 20px;
+  --spacing: 4px;
+}
