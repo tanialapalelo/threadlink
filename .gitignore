@@ -12,3 +12,20 @@ dist/
 build/
 .superpowers/
 apps/api/bin/
+
+# build and test leftovers
+*.tsbuildinfo
+coverage/
+/qa-artifacts/
+
+# database dumps hold personal data
+*.dump
+*.sql.gz
+/backups/
+
+# private documents
+ThreadLink_PRD.pdf
+
+# factory scratch space and local tool state
+/.factory/
+.claude/settings.local.json

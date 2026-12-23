@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Rejects commit messages that are not Conventional Commits, and any
+# Co-Authored-By line. Turn on once per clone:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+
+message=$(grep -v '^#' "$1" || true)
+first_line=$(sed '/^[[:space:]]*$/d' <<< "$message" | head -n 1)
+
+fail() {
+  {
+    echo "commit rejected: $1"
+    echo "  expected: type(scope): subject"
+    echo "  example:  feat(api): add version to the health response"
+    echo "  types:    feat fix test refactor docs chore perf ci build style"
+    echo "  subject:  lowercase start, no final period, line of 72 characters at most"
+  } >&2
+  exit 1
+}
+
+[[ -n "$first_line" ]] || fail "empty message"
+
+# Git writes these itself.
+[[ "$first_line" =~ ^(Merge|Revert)\  ]] && exit 0
+
+(( ${#first_line} <= 72 )) || fail "first line has ${#first_line} characters"
+
+pattern='^(feat|fix|test|refactor|docs|chore|perf|ci|build|style)(\([a-z0-9-]+\))?!?: [^A-Z[:space:]](.*[^.])?$'
+[[ "$first_line" =~ $pattern ]] || fail "not a Conventional Commit: $first_line"
+
+if grep -qi '^co-authored-by:' <<< "$message"; then
+  fail "Co-Authored-By lines are not allowed"
+fi
