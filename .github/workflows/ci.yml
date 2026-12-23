@@ -102,3 +102,28 @@ jobs:
           echo "${SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
       - run: '"$RUNNER_TEMP/gitleaks" git . --redact --verbose --no-banner'
+
+  factory:
+    name: Factory
+    needs: [api, web, docker, secrets]
+    # Only the Developer agent's pull requests, never forks. Also when a check
+    # failed, because that starts a fix round.
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'agent/issue-') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/factory-pr.yml
+    with:
+      pr_number: ${{ github.event.pull_request.number }}
+      checks_passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') }}
+    # The most any job in there may ask for. Jobs with an agent ask for less.
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: write
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
