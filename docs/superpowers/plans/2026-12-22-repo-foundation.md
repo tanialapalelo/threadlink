@@ -151,7 +151,7 @@ test("builds a standalone server", () => {
   - `db.Querier` gains `QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)`
   - `testdb.New(t *testing.T) *sql.DB`, a new migrated database per test, dropped afterwards. Replaces `BeginTx`.
 
-- [ ] **Step 1: Database for development.** In `docker-compose.yml` rename the service to `db`, pin the image to the current `postgres:16.x-alpine`, and publish `127.0.0.1:5433:5432`. Port 5433 avoids a Postgres already installed on the computer. Run `docker compose up -d --wait db`.
+- [ ] **Step 1: Database for development.** In `docker-compose.yml` rename the service to `db`, pin the image to the current `postgres:16.x-alpine`, and publish `127.0.0.1:5434:5432`. Port 5434 avoids a Postgres already installed on the computer. Run `docker compose up -d --wait db`.
 - [ ] **Step 2: Write the failing tests** in `migrate_test.go`. They create their own empty database, because `testdb` depends on this package.
 
 ```go
@@ -168,7 +168,7 @@ func TestMigrateHidesPassword(t *testing.T) {   // Review Focus 3
 - [ ] **Step 3: Run** `go test ./internal/db/...`. Expected: build failure, `Migrate` undefined.
 - [ ] **Step 4: Implement `Migrate`** with golang-migrate 4.20.1, the `iofs` source and the `database/pgx/v5` driver. `migrate.ErrNoChange` counts as success. golang-migrate already holds a Postgres lock. Run `go mod tidy`; this also moves `golang-jwt` and `google.golang.org/api` to direct dependencies, where they belong.
 - [ ] **Step 5: Run the tests.** Expected: pass.
-- [ ] **Step 6: Replace `testdb.BeginTx` with `testdb.New`.** It reads `TEST_DATABASE_URL`, default `postgres://threadlink:threadlink@localhost:5433/threadlink?sslmode=disable`, creates `test_<random hex>`, migrates it, and drops it `WITH (FORCE)` at the end. If it cannot connect it calls `t.Fatalf` with a message containing `docker compose up -d --wait db`. Update the 5 existing database tests to use it.
+- [ ] **Step 6: Replace `testdb.BeginTx` with `testdb.New`.** It reads `TEST_DATABASE_URL`, default `postgres://threadlink:threadlink@localhost:5434/threadlink?sslmode=disable`, creates `test_<random hex>`, migrates it, and drops it `WITH (FORCE)` at the end. If it cannot connect it calls `t.Fatalf` with a message containing `docker compose up -d --wait db`. Update the 5 existing database tests to use it.
 - [ ] **Step 7: Prove nothing skips (Review Focus 4).**
 
 ```bash
@@ -216,7 +216,7 @@ func TestPanicBecomes500(t *testing.T)        // 500 {"error":"internal"}, respo
 - [ ] **Step 3: Implement.** The health database check has a 2-second limit. `main.go` does, in order: load config, migrate, connect, serve, and on SIGINT or SIGTERM stop accepting requests and wait up to 10 seconds. Server limits: read header 5 s, read 15 s, write 30 s, idle 60 s, headers 1 MB. Logs are JSON through `log/slog`. `var version = "dev"` is set at build time.
 - [ ] **Step 4: Run** `go test -race ./... && golangci-lint run ./...`. Expected: pass, 0 issues.
 - [ ] **Step 5: Try the real thing (Review Focus 1 and 3).** Start the server, check `curl localhost:8080/health`. Then `docker compose stop db`: health answers 503 within 2 seconds. `docker compose start db`: health returns to 200 without a restart. Start the API with the database stopped: it exits 1 and the log has no password.
-- [ ] **Step 6: Update `.env.example`:** port 5433 in `DATABASE_URL`, add `APP_ENV=development` and `PORT=8080`, remove the Google client secret and both Apple lines.
+- [ ] **Step 6: Update `.env.example`:** port 5434 in `DATABASE_URL`, add `APP_ENV=development` and `PORT=8080`, remove the Google client secret and both Apple lines.
 - [ ] **Step 7: Commit** `feat(api): add config, json health and graceful shutdown`
 
 ---
@@ -241,7 +241,7 @@ func TestPanicBecomes500(t *testing.T)        // 500 {"error":"internal"}, respo
 | `dev` | `db`, then the API and `next dev` together; Ctrl+C stops both |
 | `up`, `down` | whole stack in Docker (`up` works after task 6) |
 
-`dev` sets `DATABASE_URL` for port 5433 and `APP_ENV=development` itself, so it needs no `.env` file yet.
+`dev` sets `DATABASE_URL` for port 5434 and `APP_ENV=development` itself, so it needs no `.env` file yet.
 
 - [ ] **Step 2: Run** `make db && make -j3 check`. Expected: exit 0.
 - [ ] **Step 3: Prove it catches problems.** Break one Go test, run `make check`, expect a non-zero exit, undo. Do the same with one web test.
