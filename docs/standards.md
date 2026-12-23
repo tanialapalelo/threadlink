@@ -15,7 +15,7 @@ Short on purpose. Linters check the rest (`.golangci.yml`, ESLint). What to buil
 - Errors reach the client only through `server.WriteError`: a code for programs, a sentence for people. Details go to the log.
 - Migrations are numbered files in `apps/api/migrations`. Never edit a merged one; add the next number. They only add things; removing a column happens in a later release.
 
-`internal/handler`, `internal/user` and `internal/refreshtoken` are older than this layout. Ticket 03 moves them into `internal/auth`, which then becomes the example to copy.
+The example to copy is `internal/auth`: `handler.go`, `service.go`, `repository.go`, and `handler_test.go`, which tests through HTTP with a cookie jar.
 
 ## Web
 
