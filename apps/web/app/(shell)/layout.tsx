@@ -1,6 +1,7 @@
 import { Nav } from "@/components/nav";
 import { OfflineBanner } from "@/components/offline-banner";
 import { t } from "@/lib/messages";
+import { SessionGate } from "./session-gate";
 
 // Below 900px: one column and a bottom tab bar. From 900px: rail, list column, detail pane.
 export default function ShellLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -9,7 +10,7 @@ export default function ShellLayout({ children }: Readonly<{ children: React.Rea
       <Nav />
       <main className="min-w-0 pb-[calc(56px+env(safe-area-inset-bottom))] min-[900px]:border-r min-[900px]:border-line min-[900px]:pb-0">
         <OfflineBanner />
-        {children}
+        <SessionGate>{children}</SessionGate>
       </main>
       <aside aria-label={t("detail.label")} className="hidden min-[900px]:block" />
     </div>

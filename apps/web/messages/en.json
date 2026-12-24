@@ -9,6 +9,8 @@
   "feed.title": "Feed",
   "saved.title": "Saved",
   "space.title": "Pair",
+  "space.logout": "Log out",
+  "space.logout.failed": "Logging out didn’t work. Try again.",
   "sheet.close": "Close",
   "offline.banner": "You’re offline. New links appear when you’re connected again.",
   "stale.banner": "Couldn’t check for new links",
