@@ -22,6 +22,9 @@ type Config struct {
 	GoogleClientID string
 	// TestLogin turns on POST /auth/test-login. Never in production.
 	TestLogin bool
+	// TrustProxy makes the API take the client's address from X-Real-IP. Only
+	// behind a proxy that sets it, or anyone can write their own.
+	TrustProxy bool
 }
 
 // Load reads the settings through getenv. AppEnv defaults to production, so a
@@ -58,6 +61,13 @@ func Load(getenv func(string) string) (Config, error) {
 		c.TestLogin = true
 	default:
 		return Config{}, fmt.Errorf("TEST_LOGIN is %q, want true or false", v)
+	}
+	switch v := getenv("TRUST_PROXY"); v {
+	case "", "false":
+	case "true":
+		c.TrustProxy = true
+	default:
+		return Config{}, fmt.Errorf("TRUST_PROXY is %q, want true or false", v)
 	}
 	return c, nil
 }

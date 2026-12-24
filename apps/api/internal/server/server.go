@@ -23,6 +23,8 @@ type Deps struct {
 	// Auth serves the /auth routes. It is passed in because it uses this
 	// package's error writer, so this package cannot import it.
 	Auth http.Handler
+	// Routes adds a feature's routes, for the same reason.
+	Routes func(chi.Router)
 }
 
 // New returns the API's handler. Paths have no /api prefix: the reverse proxy,
@@ -39,6 +41,9 @@ func New(d Deps) http.Handler {
 	r.Get("/health", health(d))
 	if d.Auth != nil {
 		r.Mount("/auth", d.Auth) // after NotFound, so these routes share its JSON 404
+	}
+	if d.Routes != nil {
+		d.Routes(r)
 	}
 	return r
 }
