@@ -13,10 +13,11 @@ LOCAL_DB = postgres://threadlink:threadlink@localhost:$(DB_PORT)/threadlink?sslm
 
 check: check-factory check-api check-web
 
-# The commit hook, the factory's scripts and the workflows. Needs shellcheck.
+# The commit hook, the scripts and the workflows. Needs shellcheck.
 check-factory:
 	bash scripts/test-commit-msg.sh
 	bash scripts/test-factory.sh
+	bash scripts/test-dev.sh
 	shellcheck --severity=warning scripts/*.sh .githooks/commit-msg .github/factory/scripts/*.sh
 	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
