@@ -184,3 +184,89 @@ test("never writes the access token to storage or cookies", async () => {
     setItem.mockRestore();
   }
 });
+
+test("restoreSession refreshes once when there is no access token, then uses it", async () => {
+  const { calls, fetchFn } = fakeAPI((call) =>
+    call.url === "/api/auth/refresh" ? json(200, { access_token: "restored" }) : json(200, {}),
+  );
+  const api = createApiClient(fetchFn);
+
+  await api.restoreSession();
+  await api.restoreSession();
+  await api.request("/spaces");
+
+  expect(calls.map((c) => c.url)).toEqual(["/api/auth/refresh", "/api/spaces"]);
+  expect(calls[0].headers.get("X-ThreadLink-Client")).toBe("web");
+  expect(calls[1].headers.get("Authorization")).toBe("Bearer restored");
+});
+
+test("restoreSession reports signed_out without a session, and server on a server error", async () => {
+  const signedOut = createApiClient(fakeAPI(() => json(401, { error: { code: "session_expired" } })).fetchFn);
+  await expect(signedOut.restoreSession()).rejects.toMatchObject({ kind: "signed_out" });
+
+  const broken = createApiClient(fakeAPI(() => json(503, {})).fetchFn);
+  await expect(broken.restoreSession()).rejects.toMatchObject({ kind: "server" });
+});
+
+test("logout posts to /api/auth/logout with the web client header and forgets the access token", async () => {
+  const { calls, fetchFn } = fakeAPI((call) => {
+    if (call.url === "/api/auth/test-login") return json(200, { access_token: "access" });
+    if (call.url === "/api/auth/logout") return new Response(null, { status: 204 });
+    return json(401, { error: { code: "session_expired" } });
+  });
+  const api = createApiClient(fetchFn);
+  await api.testSignIn("Maya");
+
+  await api.logout();
+
+  const logout = calls[1];
+  expect(logout.url).toBe("/api/auth/logout");
+  expect(logout.method).toBe("POST");
+  expect(logout.headers.get("X-ThreadLink-Client")).toBe("web");
+  // Without the token, the next restore has to ask the server again.
+  await expect(api.restoreSession()).rejects.toMatchObject({ kind: "signed_out" });
+  expect(calls.map((c) => c.url)).toEqual(["/api/auth/test-login", "/api/auth/logout", "/api/auth/refresh"]);
+});
+
+test("a failed logout is reported and keeps the person signed in", async () => {
+  const { calls, fetchFn } = fakeAPI((call) => {
+    if (call.url === "/api/auth/test-login") return json(200, { access_token: "access" });
+    if (call.url === "/api/auth/logout") return json(500, {});
+    return json(200, {});
+  });
+  const api = createApiClient(fetchFn);
+  await api.testSignIn("Maya");
+
+  await expect(api.logout()).rejects.toMatchObject({ kind: "server" });
+  await api.request("/spaces");
+  expect(calls[2].headers.get("Authorization")).toBe("Bearer access");
+});
+
+test("a request whose session ends tells the listeners; a server error does not", async () => {
+  let refreshAnswer = json(500, {});
+  const { fetchFn } = fakeAPI((call) => (call.url === "/api/auth/refresh" ? refreshAnswer : json(401, {})));
+  const api = createApiClient(fetchFn);
+  const ended = vi.fn();
+  const stop = api.onSignedOut(ended);
+
+  await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "server" });
+  expect(ended).not.toHaveBeenCalled();
+
+  refreshAnswer = json(401, { error: { code: "session_expired" } });
+  await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
+  expect(ended).toHaveBeenCalledTimes(1);
+
+  stop();
+  refreshAnswer = json(401, { error: { code: "session_expired" } });
+  await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
+  expect(ended).toHaveBeenCalledTimes(1);
+});
+
+test("restoreSession that finds no session does not tell the listeners", async () => {
+  const api = createApiClient(fakeAPI(() => json(401, {})).fetchFn);
+  const ended = vi.fn();
+  api.onSignedOut(ended);
+
+  await expect(api.restoreSession()).rejects.toMatchObject({ kind: "signed_out" });
+  expect(ended).not.toHaveBeenCalled();
+});

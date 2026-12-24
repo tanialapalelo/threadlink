@@ -1,9 +1,22 @@
-import { t } from "@/lib/messages";
+"use client";
 
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { api, isSignedOut } from "@/lib/api";
+
+// Shows nothing itself: sends the person to the feed, or to sign-in without a session.
 export default function Home() {
-  return (
-    <main>
-      <h1>{t("app.name")}</h1>
-    </main>
-  );
+  const router = useRouter();
+
+  useEffect(() => {
+    api.restoreSession().then(
+      () => router.replace("/feed"),
+      (err: unknown) => {
+        // Any other failure says nothing about the session; the feed shows the problem.
+        router.replace(isSignedOut(err) ? "/signin" : "/feed");
+      },
+    );
+  }, [router]);
+
+  return null;
 }
