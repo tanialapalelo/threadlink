@@ -13,7 +13,11 @@ for port in "$API_PORT" "$WEB_PORT"; do
 done
 
 (cd apps/api && go build -o bin/api ./cmd/api)
-[[ -d apps/web/node_modules ]] || (cd apps/web && npm ci --no-audit --no-fund)
+# Also after a pull that added a package: the lock file is then newer than the
+# copy npm writes when it installs.
+if [[ apps/web/package-lock.json -nt apps/web/node_modules/.package-lock.json ]]; then
+  (cd apps/web && npm ci --no-audit --no-fund)
+fi
 
 pids=()
 stop() {
