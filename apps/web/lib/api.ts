@@ -1,0 +1,135 @@
+// The one way the web app talks to the API. Components never call fetch.
+//
+// The access token lives only in this module's memory, never in storage or a
+// cookie. The refresh token is an httpOnly cookie the browser sends to
+// /api/auth by itself.
+
+/**
+ * - `signed_out`: the session is over and could not be refreshed. Sign in again.
+ * - `refused`: the API said no (a 4xx other than an expired session).
+ * - `server`: the API failed (5xx).
+ * - `network`: the API could not be reached.
+ */
+export type ApiErrorKind = "signed_out" | "refused" | "server" | "network";
+
+export class ApiError extends Error {
+  constructor(
+    readonly kind: ApiErrorKind,
+    readonly status?: number,
+    readonly code?: string,
+  ) {
+    super(code ? `${kind}: ${code}` : kind);
+    this.name = "ApiError";
+  }
+}
+
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+// The routes that read the refresh cookie require this header, which a form
+// on another site cannot send.
+const clientHeader = { "X-ThreadLink-Client": "web" };
+
+export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, init)) {
+  let accessToken: string | null = null;
+  // One refresh at a time: calls that see a 401 together wait for the same one.
+  let refreshing: Promise<void> | null = null;
+
+  async function send(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchFn(`/api${path}`, init);
+    } catch {
+      throw new ApiError("network");
+    }
+  }
+
+  async function failure(res: Response): Promise<ApiError> {
+    if (res.status >= 500) return new ApiError("server", res.status);
+    const body: unknown = await res.json().catch(() => null);
+    const code =
+      typeof body === "object" && body !== null && "error" in body &&
+      typeof body.error === "object" && body.error !== null && "code" in body.error &&
+      typeof body.error.code === "string"
+        ? body.error.code
+        : undefined;
+    return new ApiError("refused", res.status, code);
+  }
+
+  async function readJSON(res: Response): Promise<unknown> {
+    if (res.status === 204) return null;
+    return res.json().catch(() => null);
+  }
+
+  // Posts to a sign-in route and keeps the access token it returns.
+  async function startSession(path: string, body: unknown): Promise<void> {
+    const res = await send(path, {
+      method: "POST",
+      headers: { ...clientHeader, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+    });
+    if (!res.ok) throw await failure(res);
+    const data = await readJSON(res);
+    if (typeof data !== "object" || data === null || !("access_token" in data) || typeof data.access_token !== "string") {
+      throw new ApiError("server", res.status);
+    }
+    accessToken = data.access_token;
+  }
+
+  async function refresh(): Promise<void> {
+    try {
+      await startSession("/auth/refresh", undefined);
+    } catch (err) {
+      if (err instanceof ApiError && err.kind === "refused" && err.status === 401) {
+        accessToken = null;
+        throw new ApiError("signed_out", 401, err.code);
+      }
+      throw err;
+    }
+  }
+
+  function sharedRefresh(): Promise<void> {
+    refreshing ??= refresh().finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  }
+
+  function authorized(init: RequestInit, token: string | null): RequestInit {
+    const headers = new Headers(init.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    return { ...init, headers };
+  }
+
+  /**
+   * Calls the API at `path` (without /api) with the access token. On a 401 it
+   * refreshes once and tries again. Returns the parsed JSON body, or null.
+   * Throws an ApiError whose `kind` says what went wrong.
+   */
+  async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+    const used = accessToken;
+    let res = await send(path, authorized(init, used));
+    if (res.status === 401) {
+      // Another call may have refreshed already while this one was out.
+      if (accessToken === used) await sharedRefresh();
+      res = await send(path, authorized(init, accessToken));
+      if (res.status === 401) {
+        accessToken = null;
+        throw new ApiError("signed_out", 401);
+      }
+    }
+    if (!res.ok) throw await failure(res);
+    return readJSON(res);
+  }
+
+  return {
+    request,
+    signInWithGoogle: (idToken: string) => startSession("/auth/google", { id_token: idToken }),
+    testSignIn: (name: string) => startSession("/auth/test-login", { name }),
+  };
+}
+
+export type ApiClient = ReturnType<typeof createApiClient>;
+
+/** The client the app uses. One per browser tab, so the token is shared by every screen. */
+export const api = createApiClient();
