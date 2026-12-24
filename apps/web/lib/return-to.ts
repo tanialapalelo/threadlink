@@ -16,7 +16,11 @@ export function returnTo(next: string | string[] | undefined): string {
   // "//other.site" and "/\other.site" parse to another host.
   if (url.origin !== base) return fallback;
   if (url.pathname === "/signin" || url.pathname.startsWith("/api/") || url.pathname === "/api") return fallback;
-  return url.pathname + url.search + url.hash;
+  const page = url.pathname + url.search + url.hash;
+  // Dot segments can collapse to "//other.site" ("/.//other.site"), so the result
+  // must pass the same check as the input.
+  if (page.startsWith("//") || new URL(page, base).origin !== base) return fallback;
+  return page;
 }
 
 /** The sign-in page, set to return to `page`. `ended` shows "You were signed out". */
