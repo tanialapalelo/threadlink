@@ -33,6 +33,7 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
   let accessToken: string | null = null;
   // One refresh at a time: calls that see a 401 together wait for the same one.
   let refreshing: Promise<void> | null = null;
+  const signedOutListeners = new Set<() => void>();
 
   async function send(path: string, init: RequestInit): Promise<Response> {
     try {
@@ -107,6 +108,15 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
    * Throws an ApiError whose `kind` says what went wrong.
    */
   async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+    try {
+      return await requestOnce(path, init);
+    } catch (err) {
+      if (err instanceof ApiError && err.kind === "signed_out") signedOutListeners.forEach((listener) => listener());
+      throw err;
+    }
+  }
+
+  async function requestOnce(path: string, init: RequestInit): Promise<unknown> {
     const used = accessToken;
     let res = await send(path, authorized(init, used));
     if (res.status === 401) {
@@ -122,8 +132,38 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
     return readJSON(res);
   }
 
+  /**
+   * Makes sure there is an access token, refreshing from the cookie if there is
+   * none yet, as after a reload. Throws `signed_out` when there is no session.
+   */
+  async function restoreSession(): Promise<void> {
+    if (accessToken) return;
+    await sharedRefresh();
+  }
+
+  /** Ends the session on the server. If that fails, the person stays signed in. */
+  async function logout(): Promise<void> {
+    const res = await send("/auth/logout", { method: "POST", headers: clientHeader, credentials: "same-origin" });
+    if (!res.ok) throw await failure(res);
+    accessToken = null;
+  }
+
+  /**
+   * Calls `listener` when a request finds that the session has ended while the
+   * app was open. Returns a function that stops the calls.
+   */
+  function onSignedOut(listener: () => void): () => void {
+    signedOutListeners.add(listener);
+    return () => {
+      signedOutListeners.delete(listener);
+    };
+  }
+
   return {
     request,
+    restoreSession,
+    logout,
+    onSignedOut,
     signInWithGoogle: (idToken: string) => startSession("/auth/google", { id_token: idToken }),
     testSignIn: (name: string) => startSession("/auth/test-login", { name }),
   };
