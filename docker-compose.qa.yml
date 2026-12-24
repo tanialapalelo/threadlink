@@ -10,3 +10,5 @@ services:
     environment:
       # Turns on /parts, the page that shows the shared parts. It is a 404 without this.
       SHOW_PARTS: "true"
+      # Shows the name field on /signin that calls POST /auth/test-login.
+      TEST_LOGIN: "true"

@@ -28,6 +28,8 @@ services:
       DATABASE_URL: postgres://threadlink:threadlink@db:5432/threadlink?sslmode=disable
       # Fake and public, for this computer only. Production sets its own.
       JWT_SIGNING_KEY: local-only-fake-signing-key-not-secret # gitleaks:allow
+      # Google sign-in is off when it is empty. Set it in the shell to try it.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:
@@ -41,6 +43,11 @@ services:
 
   web:
     build: apps/web
+    # Read when a page is requested, so the same image works everywhere.
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # The landing site with the privacy page and the terms. No links without it.
+      SITE_URL: ${SITE_URL:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
