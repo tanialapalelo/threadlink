@@ -51,5 +51,20 @@
   "parts.switch.hint": "Tell me when Ardi sends one",
   "parts.loading": "Loading",
   "parts.problem": "Server problem",
-  "parts.problem.loaded": "The links loaded."
+  "parts.problem.loaded": "The links loaded.",
+  "error.retry": "That didn’t work. Try again.",
+  "welcome.continue": "Continue",
+  "welcome.name.step": "Step 2 of 3",
+  "welcome.name.title": "Name your space",
+  "welcome.name.body": "Only the two of you will see it. You can change it later.",
+  "welcome.name.label": "Space name",
+  "welcome.name.placeholder": "Weekend plans",
+  "welcome.invite.step": "Step 3 of 3",
+  "welcome.invite.title": "Invite your person",
+  "welcome.invite.body": "Send them this link, or give them the code. They join as soon as they open it.",
+  "welcome.invite.code": "Or enter this code",
+  "invite.share": "Share invite",
+  "invite.copy": "Copy link",
+  "invite.copied": "Link copied",
+  "invite.copy.failed": "Couldn’t copy. Select the link and copy it."
 }

@@ -17,6 +17,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (url: string) => {
     if (url === "/api/auth/refresh") return json(200, { access_token: "access" });
     if (url === "/api/auth/logout") return new Response(null, { status: 204 });
+    if (url === "/api/me") return json(200, { name: "Maya", space_id: "s1" });
     return json(200, {});
   });
   vi.stubGlobal("fetch", fetchMock);
