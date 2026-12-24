@@ -21,6 +21,7 @@ import (
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/db"
 	"threadlink/api/internal/server"
+	"threadlink/api/internal/spaces"
 )
 
 const (
@@ -78,6 +79,8 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Handler: server.New(server.Deps{
 			DB: conn, Version: version, Log: log,
 			Auth: auth.NewHandler(authService, cfg.TestLogin, log),
+			Routes: spaces.Routes(spaces.NewService(conn), auth.RequireUser([]byte(cfg.JWTSigningKey)),
+				spaces.Options{TrustProxy: cfg.TrustProxy}, log),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

@@ -30,6 +30,8 @@ services:
       JWT_SIGNING_KEY: local-only-fake-signing-key-not-secret # gitleaks:allow
       # Google sign-in is off when it is empty. Set it in the shell to try it.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # true only behind a proxy that sets X-Real-IP, as in production.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:

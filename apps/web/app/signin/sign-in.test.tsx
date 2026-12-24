@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SignIn } from "./sign-in";
 
@@ -40,6 +40,9 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
+  // Unmount first: unmounting runs effects still pending, which can add
+  // Google's script again after it was removed.
+  cleanup();
   vi.unstubAllGlobals();
   delete window.google;
   document.querySelectorAll("script").forEach((s) => s.remove());

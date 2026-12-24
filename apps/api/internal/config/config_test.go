@@ -116,3 +116,15 @@ func TestLoadRefusesTestLoginInProduction(t *testing.T) {
 		t.Fatalf("got %v, want an error naming TEST_LOGIN", err)
 	}
 }
+
+func TestLoadTrustProxy(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+		c, err := config.Load(valid(map[string]string{"TRUST_PROXY": value}))
+		if err != nil || c.TrustProxy != want {
+			t.Errorf("TRUST_PROXY=%q: got %v %v, want %v", value, c.TrustProxy, err, want)
+		}
+	}
+	if _, err := config.Load(valid(map[string]string{"TRUST_PROXY": "yes"})); err == nil {
+		t.Error("TRUST_PROXY=yes was accepted")
+	}
+}
