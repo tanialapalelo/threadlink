@@ -1,7 +1,2 @@
 @import "tailwindcss";
 @import "./tokens.css";
-
-html,
-body {
-  overflow-x: hidden;
-}
