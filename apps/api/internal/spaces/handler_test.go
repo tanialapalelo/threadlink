@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -56,8 +57,9 @@ type response struct {
 		SpaceName   *string `json:"space_name"`
 		SpaceID     *string `json:"space_id"`
 		Members     []struct {
-			Name string `json:"name"`
-			You  bool   `json:"you"`
+			Name     string    `json:"name"`
+			You      bool      `json:"you"`
+			JoinedAt time.Time `json:"joined_at"`
 		} `json:"members"`
 		Invite *struct {
 			Code string `json:"code"`
@@ -444,4 +446,21 @@ func TestIPv6IsLimitedByNetwork(t *testing.T) {
 	}
 	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:1:2:ffff::1"), 429, "too_many_tries")
 	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:1:3::1"), 404, "invalid_invite")
+}
+
+func TestMembersSayWhenTheyJoined(t *testing.T) {
+	a := newAPI(t, spaces.Options{})
+	alya, budi := a.signIn("Alya"), a.signIn("Budi")
+	id, code := a.create(alya, "")
+	a.expect(a.accept(budi, code), 200, "")
+	a.exec(`UPDATE space_members SET joined_at = '2026-11-03T10:00:00Z' WHERE space_id = $1 AND slot = 1`, id)
+
+	got := a.expect(a.call("GET", "/spaces/"+id, alya, ""), 200, "")
+	want := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	if joined := got.body.Members[0].JoinedAt; !joined.Equal(want) {
+		t.Fatalf("first member joined %v, want %v: %s", joined, want, got.raw)
+	}
+	if joined := got.body.Members[1].JoinedAt; time.Since(joined) > time.Minute {
+		t.Fatalf("second member joined %v, want now: %s", joined, got.raw)
+	}
 }

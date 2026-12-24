@@ -2,7 +2,7 @@
 
 import { api } from "./api";
 
-export type Member = { name: string; you: boolean };
+export type Member = { name: string; you: boolean; joined_at: string };
 export type Invite = { code: string; expires_at: string };
 export type Space = {
   id: string;
@@ -54,4 +54,12 @@ export async function acceptInvite(code: string): Promise<Space> {
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0];
+}
+
+export async function renameSpace(id: string, name: string): Promise<Space> {
+  return (await api.request(`/spaces/${id}`, { method: "PATCH", body: JSON.stringify({ name }) })) as Space;
+}
+
+export async function newInviteCode(id: string): Promise<Space> {
+  return (await api.request(`/spaces/${id}/invite`, { method: "POST" })) as Space;
 }

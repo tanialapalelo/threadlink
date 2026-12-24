@@ -78,5 +78,19 @@
   "join.wait": "Too many tries. Wait a minute and try again.",
   "join.taken.title": "You’re already in a space with {name}",
   "join.taken.body": "You can be in one space at a time. To join {inviter}, leave your space with {name} first, then open this invite again.",
-  "join.taken.go": "Go to my space"
+  "join.taken.go": "Go to my space",
+  "space.you": "You",
+  "space.since": "Since {date}",
+  "space.since.today": "Since today",
+  "space.nobody": "Nobody here yet",
+  "space.nobody.hint": "Send them the invite below",
+  "space.invite.until": "Works until {date}.",
+  "space.invite.new": "Make a new code",
+  "space.invite.replaced": "The old code no longer works",
+  "space.name.label": "Space name",
+  "space.name.alone": "Your space",
+  "space.name.both": "You & {name}",
+  "space.rename": "Rename",
+  "space.save": "Save",
+  "space.cancel": "Cancel"
 }
