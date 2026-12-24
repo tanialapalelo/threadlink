@@ -31,3 +31,27 @@ export function formatCode(code: string): string {
 export function joinLink(code: string): string {
   return `${window.location.origin}/join/${code}`;
 }
+
+export type InvitePreview = { inviter_name: string; space_name: string | null };
+
+export async function getSpace(id: string): Promise<Space> {
+  return (await api.request(`/spaces/${id}`)) as Space;
+}
+
+// A code is six letters and digits. Anything else is not sent: it came from the
+// address, which anyone can write.
+export function isCode(code: string): boolean {
+  return /^[A-Z0-9]{6}$/.test(code);
+}
+
+export async function lookUpInvite(code: string): Promise<InvitePreview> {
+  return (await api.request(`/invites/${code}`)) as InvitePreview;
+}
+
+export async function acceptInvite(code: string): Promise<Space> {
+  return (await api.request(`/invites/${code}/accept`, { method: "POST" })) as Space;
+}
+
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0];
+}

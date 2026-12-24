@@ -66,5 +66,17 @@
   "invite.share": "Share invite",
   "invite.copy": "Copy link",
   "invite.copied": "Link copied",
-  "invite.copy.failed": "Couldn’t copy. Select the link and copy it."
+  "invite.copy.failed": "Couldn’t copy. Select the link and copy it.",
+  "join.title": "{name} wants to share links with you",
+  "join.space": "Space: {name}",
+  "join.body": "ThreadLink is a shared inbox for two people. You send each other links and say why, so you can find them again later.",
+  "join.submit": "Join",
+  "join.invalid.title": "This invite no longer works",
+  "join.invalid.body": "An invite works once, for 7 days, and a new one replaces it. Ask the person who sent it for a new link.",
+  "join.invalid.label": "Have a newer code?",
+  "join.invalid.placeholder": "6 characters",
+  "join.wait": "Too many tries. Wait a minute and try again.",
+  "join.taken.title": "You’re already in a space with {name}",
+  "join.taken.body": "You can be in one space at a time. To join {inviter}, leave your space with {name} first, then open this invite again.",
+  "join.taken.go": "Go to my space"
 }
