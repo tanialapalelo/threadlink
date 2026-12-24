@@ -384,3 +384,64 @@ func TestBehindAProxyEachAddressHasItsOwnLimit(t *testing.T) {
 	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "203.0.113.1"), 429, "too_many_tries")
 	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "203.0.113.2"), 404, "invalid_invite")
 }
+
+// A code that could never have been made gets the same answer as any other,
+// without reaching the database.
+func TestMalformedCodesAreJustInvalid(t *testing.T) {
+	a := newAPI(t, spaces.Options{})
+	alya := a.signIn("Alya")
+	for _, code := range []string{"%00", "ABC%00DE", "%FF%FF%FF%FF%FF%FF"} {
+		a.expect(a.call("GET", "/invites/"+code, "", ""), 404, "invalid_invite")
+		a.expect(a.accept(alya, code), 404, "invalid_invite")
+	}
+}
+
+// A closed space can still have a live code, and can have had one member only.
+func TestAClosedSpaceCannotBeJoinedOrReplaced(t *testing.T) {
+	a := newAPI(t, spaces.Options{})
+	alya, budi := a.signIn("Alya"), a.signIn("Budi")
+	id, code := a.create(alya, "")
+	a.exec(`UPDATE spaces SET closed_at = now() WHERE id = $1`, id)
+	_, budiCode := a.create(budi, "")
+
+	a.expect(a.call("GET", "/invites/"+code, "", ""), 404, "invalid_invite")
+	a.expect(a.accept(a.signIn("Citra"), code), 404, "invalid_invite")
+	a.expect(a.accept(alya, budiCode), 409, "already_in_space")
+	a.expect(a.call("GET", "/spaces/"+id, alya, ""), 200, "")
+}
+
+// Nothing in the database keeps a person to one space, so the lock must.
+func TestCreatingTwiceAtOnceMakesOneSpace(t *testing.T) {
+	a := newAPI(t, spaces.Options{})
+	for i := range 5 {
+		token := a.signIn(fmt.Sprintf("Alya%d", i))
+		var wg sync.WaitGroup
+		results := make([]response, 6)
+		for n := range results {
+			wg.Go(func() { results[n] = a.call("POST", "/spaces", token, `{}`) })
+		}
+		wg.Wait()
+
+		made := 0
+		for _, res := range results {
+			if res.status == 201 {
+				made++
+				continue
+			}
+			a.expect(res, 409, "already_in_space")
+		}
+		if made != 1 {
+			t.Fatalf("%d spaces made", made)
+		}
+	}
+}
+
+// One connection usually has a whole /64 of IPv6 addresses to pick from.
+func TestIPv6IsLimitedByNetwork(t *testing.T) {
+	a := newAPI(t, spaces.Options{TrustProxy: true})
+	for i := range 10 {
+		a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", fmt.Sprintf("2001:db8:1:2::%x", i+1)), 404, "invalid_invite")
+	}
+	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:1:2:ffff::1"), 429, "too_many_tries")
+	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:1:3::1"), 404, "invalid_invite")
+}

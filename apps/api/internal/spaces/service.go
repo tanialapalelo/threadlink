@@ -201,7 +201,11 @@ func (s *Service) NewInvite(ctx context.Context, spaceID, userID string) (Space,
 
 // Look returns who a live code is from.
 func (s *Service) Look(ctx context.Context, code string) (Preview, error) {
-	inviter, spaceName, err := s.repo().preview(ctx, normalizeCode(code))
+	code, err := normalizeCode(code)
+	if err != nil {
+		return Preview{}, err
+	}
+	inviter, spaceName, err := s.repo().preview(ctx, code)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -212,9 +216,12 @@ func (s *Service) Look(ctx context.Context, code string) (Preview, error) {
 // Accept puts the person in the space the code is for. A space they are alone
 // in, and have never shared, is deleted to make room.
 func (s *Service) Accept(ctx context.Context, userID, code string) (Space, error) {
-	code = normalizeCode(code)
+	code, err := normalizeCode(code)
+	if err != nil {
+		return Space{}, err
+	}
 	var space Space
-	err := s.inTx(ctx, func(r repository) error {
+	err = s.inTx(ctx, func(r repository) error {
 		if err := r.lockUser(ctx, userID); err != nil {
 			return err
 		}
@@ -315,9 +322,14 @@ func newCode() (string, error) {
 	return string(code), nil
 }
 
-// normalizeCode accepts a code as people type it.
-func normalizeCode(code string) string {
-	return strings.ToUpper(strings.TrimSpace(code))
+// normalizeCode accepts a code as people type it. Anything that could not be
+// a code is turned away before it reaches the database.
+func normalizeCode(code string) (string, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if len(code) != codeLength || strings.Trim(code, codeAlphabet) != "" {
+		return "", ErrInvalidInvite
+	}
+	return code, nil
 }
 
 func cleanName(name string) (string, error) {
