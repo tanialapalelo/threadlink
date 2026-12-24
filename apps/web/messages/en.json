@@ -1,0 +1,12 @@
+{
+  "app.name": "ThreadLink",
+  "app.description": "A shared inbox for the links you send each other",
+  "nav.label": "Main",
+  "nav.feed": "Feed",
+  "nav.saved": "Saved",
+  "nav.pair": "Pair",
+  "detail.label": "Details",
+  "feed.title": "Feed",
+  "saved.title": "Saved",
+  "space.title": "Pair"
+}
