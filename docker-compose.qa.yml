@@ -6,3 +6,7 @@ services:
       APP_ENV: test
       # QA cannot use Google: it signs in through POST /auth/test-login.
       TEST_LOGIN: "true"
+  web:
+    environment:
+      # Turns on /parts, the page that shows the shared parts. It is a 404 without this.
+      SHOW_PARTS: "true"
