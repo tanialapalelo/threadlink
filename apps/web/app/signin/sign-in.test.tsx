@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 test("shows the heading and the line", () => {
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   expect(
     screen.getByRole("heading", { name: "A shared inbox for the links you send each other" }),
   ).toBeInTheDocument();
@@ -56,7 +56,7 @@ test("shows the heading and the line", () => {
 
 test("renders Google's own button with the client ID", async () => {
   const google = fakeGoogle();
-  const { container } = render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} />);
+  const { container } = render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
 
   await vi.waitFor(() => expect(google.buttonOptions).not.toBeNull());
   expect(google.clientId).toBe("client.example");
@@ -66,7 +66,7 @@ test("renders Google's own button with the client ID", async () => {
 
 test("posts Google's ID token with the web client header, then goes to /feed", async () => {
   const google = fakeGoogle();
-  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   await vi.waitFor(() => expect(google.callback).not.toBeNull());
 
   await act(async () => google.callback?.({ credential: "google-id-token" }));
@@ -82,7 +82,7 @@ test("posts Google's ID token with the web client header, then goes to /feed", a
 test("a refused Google sign-in shows one sentence and stays", async () => {
   fetchMock.mockResolvedValue(json(401, { error: { code: "invalid_google_token" } }));
   const google = fakeGoogle();
-  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   await vi.waitFor(() => expect(google.callback).not.toBeNull());
 
   await act(async () => google.callback?.({ credential: "bad" }));
@@ -92,7 +92,7 @@ test("a refused Google sign-in shows one sentence and stays", async () => {
 });
 
 test("a Google script that doesn't load shows one sentence", async () => {
-  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   const script = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
   expect(script).not.toBeNull();
 
@@ -106,18 +106,18 @@ test("a Google script that doesn't load shows one sentence", async () => {
 });
 
 test("without a client ID: says Google isn't set up, and loads no Google button", () => {
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   expect(screen.getByText("Google sign-in isn’t set up here.")).toBeInTheDocument();
   expect(document.querySelector('script[src*="accounts.google.com"]')).toBeNull();
 });
 
 test("the test field is absent unless test sign-in is on", () => {
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   expect(screen.queryByLabelText("Name for test sign-in")).not.toBeInTheDocument();
 });
 
 test("test sign-in posts the name, then goes to /feed", async () => {
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={true} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={true} next="/feed" signedOut={false} />);
 
   fireEvent.change(screen.getByLabelText("Name for test sign-in"), { target: { value: "Maya" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in for testing" }));
@@ -130,7 +130,7 @@ test("test sign-in posts the name, then goes to /feed", async () => {
 
 test("a failed test sign-in shows one sentence", async () => {
   fetchMock.mockResolvedValue(json(500, {}));
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={true} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={true} next="/feed" signedOut={false} />);
 
   fireEvent.change(screen.getByLabelText("Name for test sign-in"), { target: { value: "Maya" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in for testing" }));
@@ -140,13 +140,42 @@ test("a failed test sign-in shows one sentence", async () => {
 });
 
 test("links to the privacy page and the terms on SITE_URL", () => {
-  render(<SignIn googleClientId={null} siteUrl="https://site.example" testLogin={false} />);
+  render(<SignIn googleClientId={null} siteUrl="https://site.example" testLogin={false} next="/feed" signedOut={false} />);
   expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://site.example/privacy");
   expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://site.example/terms");
 });
 
+test("after Google sign-in goes back to the page the person came from", async () => {
+  const google = fakeGoogle();
+  render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/saved" signedOut={false} />);
+  await vi.waitFor(() => expect(google.callback).not.toBeNull());
+
+  await act(async () => google.callback?.({ credential: "google-id-token" }));
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/saved"));
+});
+
+test("after test sign-in goes back to the page the person came from", async () => {
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={true} next="/space" signedOut={false} />);
+
+  fireEvent.change(screen.getByLabelText("Name for test sign-in"), { target: { value: "Maya" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in for testing" }));
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/space"));
+});
+
+test("says the person was signed out when the session ended", () => {
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={true} />);
+  expect(screen.getByRole("status")).toHaveTextContent("You were signed out. Sign in to continue");
+});
+
+test("says nothing about signing out on a first visit", () => {
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
+  expect(screen.queryByText(/You were signed out/)).not.toBeInTheDocument();
+});
+
 test("no privacy or terms links without SITE_URL", () => {
-  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} />);
+  render(<SignIn googleClientId={null} siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   expect(screen.queryByRole("link", { name: "Privacy" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Terms" })).not.toBeInTheDocument();
 });

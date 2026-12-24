@@ -25,6 +25,7 @@
   "signin.test.submit": "Sign in for testing",
   "signin.privacy": "Privacy",
   "signin.terms": "Terms",
+  "signin.ended": "You were signed out. Sign in to continue",
   "parts.title": "Shared parts",
   "parts.sheet": "Sheet",
   "parts.sheet.open": "Open the sheet",
