@@ -51,11 +51,10 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
   async function failure(res: Response): Promise<ApiError> {
     if (res.status >= 500) return new ApiError("server", res.status);
     const body: unknown = await res.json().catch(() => null);
+    // The API's one error shape: {"error": "<code>", "message": "<sentence>"}.
     const code =
-      typeof body === "object" && body !== null && "error" in body &&
-      typeof body.error === "object" && body.error !== null && "code" in body.error &&
-      typeof body.error.code === "string"
-        ? body.error.code
+      typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
+        ? body.error
         : undefined;
     return new ApiError("refused", res.status, code);
   }

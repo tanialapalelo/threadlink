@@ -62,7 +62,7 @@ test("shows the loading placeholders while the session is refreshed", async () =
 
 test("without a session goes to sign-in and asks to come back to this page", async () => {
   window.history.replaceState(null, "", "/saved");
-  refresh = () => json(401, { error: { code: "session_expired" } });
+  refresh = () => json(401, { error: "session_expired" });
   await renderGate();
 
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin?next=%2Fsaved"));
@@ -70,7 +70,7 @@ test("without a session goes to sign-in and asks to come back to this page", asy
 });
 
 test("a server error on load shows Try again and does not sign the person out", async () => {
-  refresh = () => json(500, { error: { code: "internal" } });
+  refresh = () => json(500, { error: "internal" });
   await renderGate();
 
   const retry = await screen.findByRole("button", { name: "Try again" });
@@ -97,7 +97,7 @@ test("a session that ends while the app is open goes to sign-in with the signed-
 
   // Later the access token has expired and the session can't be refreshed.
   fetchMock.mockImplementation(async (url: string) =>
-    url === "/api/auth/refresh" ? json(401, { error: { code: "session_expired" } }) : json(401, {}),
+    url === "/api/auth/refresh" ? json(401, { error: "session_expired" }) : json(401, {}),
   );
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
 

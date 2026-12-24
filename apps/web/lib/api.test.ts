@@ -62,7 +62,7 @@ test("test sign-in posts the name and keeps the access token", async () => {
 });
 
 test("a refused sign-in is reported and does not try to refresh", async () => {
-  const { calls, fetchFn } = fakeAPI(() => json(401, { error: { code: "invalid_google_token" } }));
+  const { calls, fetchFn } = fakeAPI(() => json(401, { error: "invalid_google_token" }));
   const api = createApiClient(fetchFn);
 
   await expect(api.signInWithGoogle("bad")).rejects.toMatchObject({ kind: "refused", status: 401 });
@@ -112,7 +112,7 @@ test("retries only once: a second 401 means the session is over", async () => {
 
 test("a refresh that is refused reports signed_out", async () => {
   const { fetchFn } = fakeAPI((call) =>
-    call.url === "/api/auth/refresh" ? json(401, { error: { code: "session_expired" } }) : json(401, {}),
+    call.url === "/api/auth/refresh" ? json(401, { error: "session_expired" }) : json(401, {}),
   );
   const api = createApiClient(fetchFn);
 
@@ -122,7 +122,7 @@ test("a refresh that is refused reports signed_out", async () => {
 });
 
 test("a server error is reported as server, not as signed out", async () => {
-  const { fetchFn } = fakeAPI(() => json(500, { error: { code: "internal" } }));
+  const { fetchFn } = fakeAPI(() => json(500, { error: "internal" }));
   const api = createApiClient(fetchFn);
 
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "server", status: 500 });
@@ -145,7 +145,7 @@ test("a network failure is reported as network", async () => {
 });
 
 test("a 4xx other than 401 is reported as refused with its code", async () => {
-  const { fetchFn } = fakeAPI(() => json(409, { error: { code: "space_closed", message: "Closed" } }));
+  const { fetchFn } = fakeAPI(() => json(409, { error: "space_closed", message: "Closed" }));
   const api = createApiClient(fetchFn);
 
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "refused", status: 409, code: "space_closed" });
@@ -201,7 +201,7 @@ test("restoreSession refreshes once when there is no access token, then uses it"
 });
 
 test("restoreSession reports signed_out without a session, and server on a server error", async () => {
-  const signedOut = createApiClient(fakeAPI(() => json(401, { error: { code: "session_expired" } })).fetchFn);
+  const signedOut = createApiClient(fakeAPI(() => json(401, { error: "session_expired" })).fetchFn);
   await expect(signedOut.restoreSession()).rejects.toMatchObject({ kind: "signed_out" });
 
   const broken = createApiClient(fakeAPI(() => json(503, {})).fetchFn);
@@ -212,7 +212,7 @@ test("logout posts to /api/auth/logout with the web client header and forgets th
   const { calls, fetchFn } = fakeAPI((call) => {
     if (call.url === "/api/auth/test-login") return json(200, { access_token: "access" });
     if (call.url === "/api/auth/logout") return new Response(null, { status: 204 });
-    return json(401, { error: { code: "session_expired" } });
+    return json(401, { error: "session_expired" });
   });
   const api = createApiClient(fetchFn);
   await api.testSignIn("Maya");
@@ -252,12 +252,12 @@ test("a request whose session ends tells the listeners; a server error does not"
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "server" });
   expect(ended).not.toHaveBeenCalled();
 
-  refreshAnswer = json(401, { error: { code: "session_expired" } });
+  refreshAnswer = json(401, { error: "session_expired" });
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
   expect(ended).toHaveBeenCalledTimes(1);
 
   stop();
-  refreshAnswer = json(401, { error: { code: "session_expired" } });
+  refreshAnswer = json(401, { error: "session_expired" });
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
   expect(ended).toHaveBeenCalledTimes(1);
 });
