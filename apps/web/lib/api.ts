@@ -23,6 +23,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether `err` says the session is over and the person must sign in again. */
+export function isSignedOut(err: unknown): boolean {
+  return err instanceof ApiError && err.kind === "signed_out";
+}
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 // The routes that read the refresh cookie require this header, which a form
@@ -111,7 +116,7 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
     try {
       return await requestOnce(path, init);
     } catch (err) {
-      if (err instanceof ApiError && err.kind === "signed_out") signedOutListeners.forEach((listener) => listener());
+      if (isSignedOut(err)) signedOutListeners.forEach((listener) => listener());
       throw err;
     }
   }

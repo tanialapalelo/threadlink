@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LoadingFeed } from "@/components/loading";
 import { ServerProblem } from "@/components/server-problem";
-import { api, ApiError } from "@/lib/api";
+import { api, isSignedOut } from "@/lib/api";
 import { signInAddress } from "@/lib/return-to";
 
 // The page the person is on, so sign-in can bring them back to it.
@@ -27,7 +27,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       },
       (err: unknown) => {
         if (cancelled) return;
-        if (err instanceof ApiError && err.kind === "signed_out") {
+        if (isSignedOut(err)) {
           router.replace(signInAddress(currentPage()));
         } else {
           // The API is down or unreachable: that says nothing about the session.
