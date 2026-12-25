@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import { InviteActions } from "@/components/invite-actions";
 import { LoadingFeed } from "@/components/loading";
@@ -154,11 +154,9 @@ function InviteBox({ spaceId, invite, onChange, onFull }: InviteBoxProps) {
           {t("space.invite.new")}
         </button>
       </p>
-      {result === "replaced" && (
-        <p role="status" className="text-caption text-muted">
-          {t("space.invite.replaced")}
-        </p>
-      )}
+      <p role="status" className="text-caption text-muted empty:hidden">
+        {result === "replaced" && t("space.invite.replaced")}
+      </p>
       {result === "failed" && (
         <p role="alert" className="text-caption">
           {t("error.retry")}
@@ -174,6 +172,14 @@ function SpaceName({ space, fallback, onChange }: { space: Space; fallback: stri
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Closing the field removes what had the focus, so it goes back to Rename.
+  const rename = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  const editing = draft !== null;
+  useEffect(() => {
+    if (wasEditing.current && !editing) rename.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -198,6 +204,7 @@ function SpaceName({ space, fallback, onChange }: { space: Space; fallback: stri
         </div>
         {!space.closed && (
           <button
+            ref={rename}
             type="button"
             onClick={() => {
               setFailed(false);
@@ -223,15 +230,15 @@ function SpaceName({ space, fallback, onChange }: { space: Space; fallback: stri
         autoComplete="off"
         autoFocus
       />
-      {failed && <p role="alert">{t("error.retry")}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>
           {t("space.save")}
         </Button>
-        <Button variant="secondary" onClick={() => setDraft(null)}>
+        <Button variant="secondary" onClick={() => setDraft(null)} disabled={busy}>
           {t("space.cancel")}
         </Button>
       </div>
+      {failed && <p role="alert">{t("error.retry")}</p>}
     </form>
   );
 }

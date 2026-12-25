@@ -175,3 +175,30 @@ test("a server error shows Try again", async () => {
 
   expect(await screen.findByText("Ardi")).toBeInTheDocument();
 });
+
+test("when copying fails, the link is there to select", async () => {
+  await renderPair(alone);
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+
+  expect(await screen.findByText(`${window.location.origin}/join/K7QF29`)).toBeInTheDocument();
+});
+
+test("Cancel waits while the name is being saved", async () => {
+  const api = await renderPair(together);
+  api.routes["PATCH /spaces/s1"] = () => new Promise<Response>(() => {});
+
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+});
+
+test("focus returns to Rename when the field closes", async () => {
+  await renderPair(together);
+
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+});
