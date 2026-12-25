@@ -154,7 +154,7 @@ function InviteBox({ spaceId, invite, onChange, onFull }: InviteBoxProps) {
           {t("space.invite.new")}
         </button>
       </p>
-      <p role="status" className="text-caption text-muted empty:hidden">
+      <p role="status" className="text-caption text-muted empty:sr-only">
         {result === "replaced" && t("space.invite.replaced")}
       </p>
       {result === "failed" && (
