@@ -107,7 +107,7 @@ test("Copy link copies the link and says so", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Link copied");
+  expect(await screen.findByText("Link copied")).toHaveAttribute("role", "status");
   expect(writeText).toHaveBeenCalledWith(link);
 });
 
@@ -117,7 +117,7 @@ test("says so when copying is not possible", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Couldn’t copy. Select the link and copy it.");
+  expect(await screen.findByText("Couldn’t copy. Select the link and copy it.")).toHaveAttribute("role", "status");
 });
 
 test("Share invite opens the share menu with the link", async () => {
@@ -145,4 +145,11 @@ test("Continue on step 3 goes to the feed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
   expect(replace).toHaveBeenCalledWith("/feed");
+});
+
+test("step 3 takes the focus, so it is announced", async () => {
+  withoutSpace();
+  await toInviteStep();
+
+  expect(screen.getByRole("heading", { name: "Invite your person" })).toHaveFocus();
 });

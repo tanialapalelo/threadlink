@@ -33,11 +33,11 @@ export function InviteActions({ code, className = "" }: { code: string; classNam
           {t("invite.copy")}
         </Button>
       </div>
-      {note && (
-        <p role="status" className="text-caption text-muted">
-          {t(note)}
-        </p>
-      )}
+      {/* Always there: screen readers miss a status that appears with its text already in it. */}
+      <p role="status" className="text-caption text-muted empty:hidden">
+        {note && t(note)}
+      </p>
+      {note === "invite.copy.failed" && <p className="text-caption break-all select-all">{joinLink(code)}</p>}
     </div>
   );
 }

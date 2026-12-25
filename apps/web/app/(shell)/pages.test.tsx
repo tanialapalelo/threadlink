@@ -70,3 +70,17 @@ test("a failed log out says so and stays", async () => {
   expect(screen.getByRole("button", { name: "Log out" })).toBeEnabled();
   expect(replace).not.toHaveBeenCalled();
 });
+
+test("the shell sends a person without a space to /welcome", async () => {
+  fetchMock.mockImplementation(async (url: string) =>
+    url === "/api/auth/refresh" ? json(200, { access_token: "access" }) : json(200, { name: "Maya", space_id: null }),
+  );
+  render(
+    <ShellLayout>
+      <p>page</p>
+    </ShellLayout>,
+  );
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
+  expect(screen.queryByText("page")).not.toBeInTheDocument();
+});

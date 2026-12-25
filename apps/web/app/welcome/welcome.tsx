@@ -58,11 +58,20 @@ export function Welcome() {
   );
 }
 
-function Heading({ step, title, body }: { step: string; title: string; body: string }) {
+type HeadingProps = { step: string; title: string; body: string; takeFocus?: boolean };
+
+// `takeFocus` is for a step that replaced another: the button that had it is gone.
+function Heading({ step, title, body, takeFocus = false }: HeadingProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takeFocus) heading.current?.focus();
+  }, [takeFocus]);
   return (
     <>
       <p className="mb-3.5 text-caption text-muted">{step}</p>
-      <h1 className="font-serif text-headline font-medium">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} className="font-serif text-headline font-medium outline-none">
+        {title}
+      </h1>
       <p className="mt-2 text-body text-muted">{body}</p>
     </>
   );
@@ -110,10 +119,10 @@ function NameStep({ onCreated }: { onCreated: (space: Space) => void }) {
         />
       </div>
       <div className="mt-auto flex flex-col gap-3 pt-10">
-        {failed && <p role="alert">{t("error.retry")}</p>}
         <Button type="submit" disabled={busy}>
           {t("welcome.continue")}
         </Button>
+        {failed && <p role="alert">{t("error.retry")}</p>}
       </div>
     </form>
   );
@@ -123,7 +132,12 @@ function InviteStep({ space, onDone }: { space: Space; onDone: () => void }) {
   const code = space.invite?.code;
   return (
     <>
-      <Heading step={t("welcome.invite.step")} title={t("welcome.invite.title")} body={t("welcome.invite.body")} />
+      <Heading
+        step={t("welcome.invite.step")}
+        title={t("welcome.invite.title")}
+        body={t("welcome.invite.body")}
+        takeFocus
+      />
       {code && (
         <div className="mt-4 rounded-input border border-line bg-surface p-[18px]">
           <p className="text-caption break-all text-muted">{joinLink(code)}</p>
