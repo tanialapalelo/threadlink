@@ -171,3 +171,37 @@ test("a live invite to your own space goes to the feed", async () => {
 
   await vi.waitFor(() => expect(router.replace).toHaveBeenCalledWith("/feed"));
 });
+
+test("signing in while already paired shows whose space it is", async () => {
+  fakeApi({
+    "POST /auth/refresh": signedOut,
+    "GET /invites/K7QF29": invite,
+    "POST /auth/test-login": () => json(200, { access_token: "access" }),
+    "POST /invites/K7QF29/accept": refused(409, "already_in_space"),
+    "GET /me": me("s1"),
+    "GET /spaces/s1": space(["Ardi", "Dewi"]),
+  });
+  // Signed out until the person signs in on the page.
+  const api = await import("@/lib/api");
+  const restore = vi.spyOn(api.api, "restoreSession").mockRejectedValueOnce(new api.ApiError("signed_out", 401));
+  await renderJoin();
+
+  await signInForTest();
+
+  expect(await screen.findByRole("heading", { name: "You’re already in a space with Dewi" })).toBeInTheDocument();
+  restore.mockRestore();
+});
+
+test("a refusal with nobody to name says it did not work, and does not just repeat", async () => {
+  fakeApi({
+    "GET /invites/K7QF29": invite,
+    "GET /me": me("s1"),
+    "GET /spaces/s1": space(["Ardi"]),
+    "POST /invites/K7QF29/accept": refused(409, "already_in_space"),
+  });
+  await renderJoin();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Join" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t work. Try again.");
+});

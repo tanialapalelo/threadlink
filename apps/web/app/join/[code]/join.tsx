@@ -99,7 +99,9 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
       if (err instanceof ApiError && err.code === "invalid_invite") setState({ at: "invalid" });
       else if (err instanceof ApiError && err.status === 429) setState({ at: "wait" });
       else if (err instanceof ApiError && err.code === "already_in_space") {
-        // Read the page again: it shows whose space the person is in.
+        // Read the page again: it shows whose space the person is in. With
+        // nobody to name (a closed space), the sentence says it did not work.
+        setFailed(true);
         setState({ at: "loading" });
         setAttempt((n) => n + 1);
       } else setFailed(true);
@@ -147,10 +149,10 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
         <>
           {signedIn ? (
             <>
-              {failed && <p role="alert">{t("error.retry")}</p>}
               <Button onClick={() => join(preview)} disabled={busy}>
                 {t("join.submit")}
               </Button>
+              {failed && <p role="alert">{t("error.retry")}</p>}
             </>
           ) : (
             <SignInButtons googleClientId={googleClientId} testLogin={testLogin} onSignedIn={() => join(preview)} />
@@ -159,7 +161,7 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
         </>
       }
     >
-      {preview.space_name && <p className="mt-2.5 break-words">{t("join.space", { name: preview.space_name })}</p>}
+      {preview.space_name && <p className="mt-2.5 truncate">{t("join.space", { name: preview.space_name })}</p>}
       <p className="mt-2.5 text-muted">{t("join.body")}</p>
     </Page>
   );
