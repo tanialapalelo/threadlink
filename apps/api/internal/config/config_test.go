@@ -128,3 +128,20 @@ func TestLoadTrustProxy(t *testing.T) {
 		t.Error("TRUST_PROXY=yes was accepted")
 	}
 }
+
+func TestPreviewMode(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "live": false, "fixtures": true} {
+		c, err := config.Load(valid(map[string]string{"APP_ENV": "test", "PREVIEW_MODE": value}))
+		if err != nil || c.PreviewFixtures != want {
+			t.Errorf("PREVIEW_MODE=%q: got %v %v, want %v", value, c.PreviewFixtures, err, want)
+		}
+	}
+	for _, env := range []map[string]string{
+		{"APP_ENV": "test", "PREVIEW_MODE": "off"},
+		{"APP_ENV": "production", "PREVIEW_MODE": "fixtures"},
+	} {
+		if _, err := config.Load(valid(env)); err == nil {
+			t.Errorf("%v was accepted", env)
+		}
+	}
+}

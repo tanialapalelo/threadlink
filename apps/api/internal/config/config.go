@@ -25,6 +25,9 @@ type Config struct {
 	// TrustProxy makes the API take the client's address from X-Real-IP. Only
 	// behind a proxy that sets it, or anyone can write their own.
 	TrustProxy bool
+	// PreviewFixtures answers link previews from a fixed list instead of
+	// asking the sites. For QA and tests only.
+	PreviewFixtures bool
 }
 
 // Load reads the settings through getenv. AppEnv defaults to production, so a
@@ -68,6 +71,16 @@ func Load(getenv func(string) string) (Config, error) {
 		c.TrustProxy = true
 	default:
 		return Config{}, fmt.Errorf("TRUST_PROXY is %q, want true or false", v)
+	}
+	switch v := getenv("PREVIEW_MODE"); v {
+	case "", "live":
+	case "fixtures":
+		if production {
+			return Config{}, errors.New("PREVIEW_MODE=fixtures is not allowed when APP_ENV is production")
+		}
+		c.PreviewFixtures = true
+	default:
+		return Config{}, fmt.Errorf("PREVIEW_MODE is %q, want live or fixtures", v)
 	}
 	return c, nil
 }
