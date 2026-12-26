@@ -181,7 +181,7 @@ func (h *handler) fail(w http.ResponseWriter, doing string, err error) {
 	case errors.Is(err, ErrTagTaken):
 		server.WriteError(w, http.StatusConflict, "tag_exists", "You already have a tag with this name.")
 	case errors.Is(err, ErrManyTags):
-		server.WriteError(w, http.StatusConflict, "too_many_tags", "A link can have 20 tags.")
+		server.WriteError(w, http.StatusConflict, "too_many_tags", "A link can have 20 tags, and a space 500.")
 	case errors.Is(err, ErrTakenID):
 		server.WriteError(w, http.StatusConflict, "id_taken", "Another link has this ID.")
 	case errors.Is(err, ErrBadInput):

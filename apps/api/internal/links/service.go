@@ -31,6 +31,8 @@ const (
 	maxTagLength   = 30
 	maxTagsPerLink = 20
 	maxSearchWords = 10
+	maxSearchRunes = 200
+	maxTags        = 500 // in one space
 )
 
 // What can go wrong, apart from the database and the errors of spaces.
@@ -114,7 +116,8 @@ func (f Filter) check() error {
 	if f.TagID != "" && !spaces.IsID(f.TagID) {
 		return ErrBadInput
 	}
-	if strings.ContainsRune(f.Search, 0) || !utf8.ValidString(f.Search) || len(strings.Fields(f.Search)) > maxSearchWords {
+	if strings.ContainsRune(f.Search, 0) || !utf8.ValidString(f.Search) || len(strings.Fields(f.Search)) > maxSearchWords ||
+		utf8.RuneCountInString(f.Search) > maxSearchRunes {
 		return ErrBadInput
 	}
 	return nil
@@ -188,13 +191,16 @@ func (s *Service) List(ctx context.Context, spaceID, userID string, f Filter) (P
 		return Page{}, err
 	}
 	if f.Count {
-		total, err := s.repo().count(ctx, spaceID, userID, f)
-		if err != nil {
-			return Page{}, err
+		total, anywhere := len(page.Links), 0
+		if f.Cursor != "" || page.Next != nil { // otherwise this page is all of it
+			if total, err = s.repo().count(ctx, spaceID, userID, f); err != nil {
+				return Page{}, err
+			}
 		}
-		anywhere, err := s.repo().count(ctx, spaceID, userID, Filter{Search: f.Search})
-		if err != nil {
-			return Page{}, err
+		if anywhere = total; f.Unseen || f.From != "" || f.Type != "" || f.TagID != "" {
+			if anywhere, err = s.repo().count(ctx, spaceID, userID, Filter{Search: f.Search}); err != nil {
+				return Page{}, err
+			}
 		}
 		page.Total, page.TotalAnywhere = &total, &anywhere
 	}
@@ -254,6 +260,9 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 			if err := r.addTag(ctx, spaceID, n.ID, name); err != nil {
 				return err
 			}
+		}
+		if err := r.checkTags(ctx, spaceID, n.ID); err != nil {
+			return err
 		}
 		// The notification has the title in it, so it waits for the preview.
 		if complete {
@@ -376,13 +385,23 @@ func (s *Service) FillPreview(ctx context.Context, payload json.RawMessage, last
 	if err != nil && !last {
 		return err
 	}
+	err = s.storePreview(ctx, job, address, preview)
+	if err != nil && last {
+		// Whatever the page put in there, the other person still gets the link.
+		return s.storePreview(ctx, job, address, previews.Preview{Type: previews.TypeLink})
+	}
+	return err
+}
+
+func (s *Service) storePreview(ctx context.Context, job previewJob, address string, preview previews.Preview) error {
 	return s.inTx(ctx, func(r repository) error {
 		if err := spaces.TouchClosed(ctx, r.db, job.SpaceID); errors.Is(err, spaces.ErrNotFound) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		if err := r.setPreview(ctx, job.LinkID, preview); err != nil {
+		stored, err := r.setPreview(ctx, job.SpaceID, job.LinkID, address, preview)
+		if err != nil || !stored {
 			return err
 		}
 		return tell(ctx, r, notifications.NewLink, job.SpaceID, job.LinkID, job.SenderID)

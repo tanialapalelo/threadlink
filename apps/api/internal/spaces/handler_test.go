@@ -387,3 +387,13 @@ func TestMembersSayWhenTheyJoined(t *testing.T) {
 		t.Fatalf("second member joined %v, want now: %s", joined, got.raw)
 	}
 }
+
+// A server can have a whole /48, and guess from all its networks at once.
+func TestGuessesFromAWideIPv6NetworkAreLimited(t *testing.T) {
+	a := newAPI(t, spaces.Options{TrustProxy: true})
+	for i := range 100 {
+		a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", fmt.Sprintf("2001:db8:1:%x::1", i)), 404, "invalid_invite")
+	}
+	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:1:ffff::1"), 429, "too_many_tries")
+	a.expect(a.call("GET", "/invites/ZZZZZZ", "", "", "X-Real-IP", "2001:db8:2::1"), 404, "invalid_invite")
+}

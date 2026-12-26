@@ -25,6 +25,10 @@ import (
 const (
 	// writesPerMinute is per person, far above what a hand can do.
 	writesPerMinute = 120
+	// readsPerMinute is per person. A visible page asks a few times a minute.
+	readsPerMinute = 600
+	// searchesPerMinute is per person, one a second while typing.
+	searchesPerMinute = 60
 	// sessionsPerMinute is per address, for sign-in, refresh and log out.
 	sessionsPerMinute = 60
 )
@@ -50,8 +54,12 @@ type App struct {
 func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog.Logger) App {
 	key := []byte(cfg.JWTSigningKey)
 	signedIn := auth.RequireUser(key)
-	writes := limit.New(writesPerMinute, time.Minute).By(func(r *http.Request) string { return auth.UserID(r.Context()) })
-	requireUser := func(next http.Handler) http.Handler { return signedIn(exceptReads(writes)(next)) }
+	person := func(r *http.Request) string { return auth.UserID(r.Context()) }
+	limits := byKind(
+		limit.New(writesPerMinute, time.Minute).By(person),
+		limit.New(readsPerMinute, time.Minute).By(person),
+		limit.New(searchesPerMinute, time.Minute).By(person))
+	requireUser := func(next http.Handler) http.Handler { return signedIn(limits(next)) }
 	authService := auth.NewService(auth.NewRepository(conn), key, auth.OnlyFor(out.Google, cfg.AllowedEmails))
 	previewService := previews.NewService(conn, out.Previews)
 	linkService := links.NewService(conn, previewService)
@@ -80,16 +88,19 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 	}
 }
 
-// exceptReads applies a middleware to the requests that change something.
-func exceptReads(middleware func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+// byKind counts writes, reads and searches apart.
+func byKind(write, read, search func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		limited := middleware(next)
+		writes, reads, searches := write(next), read(next), search(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				next.ServeHTTP(w, r)
-				return
+			switch {
+			case r.Method != http.MethodGet && r.Method != http.MethodHead:
+				writes.ServeHTTP(w, r)
+			case r.URL.Query().Get("q") != "":
+				searches.ServeHTTP(w, r)
+			default:
+				reads.ServeHTTP(w, r)
 			}
-			limited.ServeHTTP(w, r)
 		})
 	}
 }

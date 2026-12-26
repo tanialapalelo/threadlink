@@ -154,3 +154,16 @@ func TestSearch(t *testing.T) {
 		p.Want(p.Call("GET", p.path("?"+bad), p.alya, ""), 400, "bad_request")
 	}
 }
+
+func TestTooManyTagsInASpace(t *testing.T) {
+	p := newPair(t)
+	p.Send(p.alya, p.space, 1, plain, "")
+	p.Exec(`INSERT INTO tags (space_id, name) SELECT $1, 'tag ' || n FROM generate_series(1, 500) n`, p.space)
+	add := func(name string) apitest.Response {
+		return p.Call("POST", p.path("/"+apitest.ID(1)+"/tags"), p.alya, `{"name":"`+name+`"}`)
+	}
+	p.Want(add("one more"), 409, "too_many_tags")
+	p.Want(add("tag 7"), 200, "")
+	p.Want(add("\u200b"), 400, "bad_tag")
+	p.Want(p.Call("GET", p.path("?q="+strings.Repeat("a", 201)), p.alya, ""), 400, "bad_request")
+}

@@ -237,9 +237,12 @@ func imageURL(base *url.URL, raw string) string {
 	}
 	host := u.Hostname()
 	last := host[strings.LastIndex(host, ".")+1:]
-	if last == host || strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x") || strings.Contains(host, ":") ||
-		last == "local" || last == "localhost" || last == "internal" {
+	if last == host || strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x") || strings.Contains(host, ":") {
 		return ""
+	}
+	switch last {
+	case "local", "localhost", "internal", "lan", "home", "arpa", "corp", "intranet", "private":
+		return "" // names inside a home or an office
 	}
 	return u.String()
 }

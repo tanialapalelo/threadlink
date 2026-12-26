@@ -26,7 +26,9 @@ const (
 	lease      = 2 * time.Minute
 	jobTimeout = time.Minute
 	pollEvery  = 2 * time.Second
-	workers    = 2
+	// Jobs mostly wait for other sites. Enough workers that a few slow sites do
+	// not hold up everyone.
+	workers = 8
 )
 
 // Handler does one kind of job. last is true on the final attempt, so it can
@@ -97,6 +99,15 @@ func (r *Runner) Next(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		return false, fmt.Errorf("take job: %w", err)
+	}
+
+	if attempts > MaxAttempts {
+		// Its last attempt never came to an end, so it may be what stops the API.
+		r.log.Error("job given up", "kind", kind, "job", id)
+		if _, err := r.db.ExecContext(ctx, `DELETE FROM jobs WHERE id = $1`, id); err != nil {
+			return true, fmt.Errorf("give up job: %w", err)
+		}
+		return true, nil
 	}
 
 	// Stopping the API lets a job that has started finish.

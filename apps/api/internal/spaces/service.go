@@ -347,8 +347,24 @@ func normalizeCode(code string) (string, error) {
 	return code, nil
 }
 
+// WithoutBidi drops the invisible marks that turn the text around them.
+func WithoutBidi(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// IsVisible reports whether a character can be seen. A name needs one.
+func IsVisible(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.IsMark(r) }
+
 func cleanName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = strings.TrimSpace(WithoutBidi(name))
+	if name != "" && !strings.ContainsFunc(name, IsVisible) {
+		return "", ErrBadName
+	}
 	if utf8.RuneCountInString(name) > maxNameLength || strings.ContainsFunc(name, unicode.IsControl) {
 		return "", ErrBadName
 	}
