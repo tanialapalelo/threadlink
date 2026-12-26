@@ -23,6 +23,9 @@ func TestParseURL(t *testing.T) {
 		" https://Example.com/a?b=c#d ": "https://example.com/a?b=c#d",
 		"http://bücher.example/x":       "http://xn--bcher-kva.example/x",
 		"https://example.com:8443/":     "https://example.com:8443/",
+		"https://My_site.example.com/a": "https://my_site.example.com/a",
+		"https://r3---sn-abc.example/x": "https://r3---sn-abc.example/x",
+		"https://foo-.example.com/":     "https://foo-.example.com/",
 	} {
 		u, err := ParseURL(raw)
 		if err != nil || u.String() != want {
@@ -150,6 +153,18 @@ func TestOEmbedFirstThenThePage(t *testing.T) {
 	}
 }
 
+func TestOEmbedThatIsBusyIsNotTheFinalAnswer(t *testing.T) {
+	for status, final := range map[int]bool{429: false, 503: false, 404: true} {
+		s := sites{
+			"https://www.tiktok.com/oembed": says(status, "text/plain", ""),
+			"https://www.tiktok.com/@a/1":   says(200, "text/html", "<body>"),
+		}
+		if _, err := fetch(t, s, "https://www.tiktok.com/@a/1"); (err == nil) != final {
+			t.Errorf("oembed %d: got error %v, want final: %v", status, err, final)
+		}
+	}
+}
+
 func TestOnlyPublicHTTPSPictures(t *testing.T) {
 	base, _ := url.Parse("https://site.example/a")
 	for _, raw := range []string{
@@ -248,5 +263,17 @@ func TestRoute(t *testing.T) {
 	}
 	if status, _, _ := call("dewi", link); status != 200 {
 		t.Fatalf("somebody else is limited too: %d", status)
+	}
+
+	// A broken database is not the site's fault, and must be seen in the log.
+	logs.Reset()
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if status, p, body := call("dewi", link); status != 200 || p.Domain != "site.example" {
+		t.Fatalf("without a database: %d %s", status, body)
+	}
+	if !strings.Contains(logs.String(), `"level":"ERROR"`) {
+		t.Fatalf("not logged as an error: %s", logs.String())
 	}
 }

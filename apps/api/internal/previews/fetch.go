@@ -47,13 +47,29 @@ func NewWebFetcher(client *http.Client) Fetcher {
 }
 
 func (f webFetcher) Fetch(ctx context.Context, u *url.URL) (Found, error) {
-	if endpoint := oEmbedFor(u); endpoint != "" {
-		// Any problem here is no reason to give up: the page may still answer.
-		if got, err := f.oEmbed(ctx, endpoint, u); err == nil && got.Title != "" {
-			return got, nil
-		}
+	endpoint := oEmbedFor(u)
+	if endpoint == "" {
+		return f.page(ctx, u)
 	}
-	return f.page(ctx, u)
+	got, embedErr := f.oEmbed(ctx, endpoint, u)
+	if embedErr == nil && got.Title != "" {
+		return got, nil
+	}
+	// No reason to give up yet: the page may still answer.
+	got, err := f.page(ctx, u)
+	if err == nil && got.Title == "" {
+		// If oEmbed only failed for now, "nothing" is not the final answer.
+		err = embedErr
+	}
+	return got, err
+}
+
+// answered is an error for a status that may be better next time.
+func answered(status int) error {
+	if status == http.StatusTooManyRequests || status >= 500 {
+		return fmt.Errorf("site answered %d", status)
+	}
+	return nil
 }
 
 // oEmbedFor returns the public oEmbed address for the sites that have one.
@@ -87,7 +103,7 @@ func (f webFetcher) oEmbed(ctx context.Context, endpoint string, u *url.URL) (Fo
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return Found{}, fmt.Errorf("oembed answered %d", res.StatusCode)
+		return Found{}, answered(res.StatusCode)
 	}
 	body, err := safehttp.ReadBody(res)
 	if err != nil {
@@ -109,11 +125,9 @@ func (f webFetcher) page(ctx context.Context, u *url.URL) (Found, error) {
 		return Found{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	switch {
-	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500:
-		return Found{}, fmt.Errorf("site answered %d", res.StatusCode)
-	case res.StatusCode != http.StatusOK:
-		return Found{}, nil // refused or gone: asking again gives the same
+	if res.StatusCode != http.StatusOK {
+		// Refused or gone is final: asking again gives the same.
+		return Found{}, answered(res.StatusCode)
 	}
 	contentType := res.Header.Get("Content-Type")
 	mediaType, _, _ := mime.ParseMediaType(contentType)

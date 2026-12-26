@@ -2,6 +2,7 @@ package previews
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -36,11 +37,12 @@ func Routes(svc *Service, requireUser func(http.Handler) http.Handler, log *slog
 				return
 			}
 			p, err := svc.Find(r.Context(), u)
-			if err != nil {
-				// The site did not answer. The domain is still useful. The error
-				// can hold the full address, so only the domain is logged.
+			switch {
+			case errors.Is(err, ErrNoAnswer):
+				// The domain is still useful. Only that is logged.
 				log.Info("no preview", "domain", Domain(u))
-				p = describe(u, Found{})
+			case err != nil:
+				log.Error("find preview failed", "error", err)
 			}
 			server.WriteJSON(w, http.StatusOK, p)
 		})
