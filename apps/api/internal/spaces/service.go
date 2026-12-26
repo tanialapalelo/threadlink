@@ -49,8 +49,10 @@ type Space struct {
 
 // Member is one of the people in a space.
 type Member struct {
-	Name     string    `json:"name"`
-	You      bool      `json:"you"`
+	Name string `json:"name"`
+	You  bool   `json:"you"`
+	// Slot is 1 for the person who made the space. It decides their colour.
+	Slot     int       `json:"slot"`
 	JoinedAt time.Time `json:"joined_at"`
 }
 
@@ -286,14 +288,17 @@ func join(ctx context.Context, r repository, userID, own, code string, found inv
 }
 
 // replaceable reports whether a space can be deleted without losing anything:
-// open, and nobody else was ever in it. Ticket 09 adds links, and must refuse
-// a space that has any.
+// open, without links, and nobody else was ever in it.
 func replaceable(ctx context.Context, r repository, spaceID string) (bool, error) {
 	closed, members, err := r.counts(ctx, spaceID)
 	if err != nil {
 		return false, err
 	}
-	return !closed && members == 1, nil
+	if closed || members != 1 {
+		return false, nil
+	}
+	linked, err := r.hasLinks(ctx, spaceID)
+	return !linked, err
 }
 
 func newInvite(ctx context.Context, r repository, spaceID string) error {

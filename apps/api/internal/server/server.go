@@ -91,6 +91,8 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 // WriteJSON sends body as JSON with the given status.
 func WriteJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
+	// Answers are personal, and a shared computer must not keep them.
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body) // the client is gone if this fails
 }

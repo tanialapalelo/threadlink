@@ -19,9 +19,14 @@ const (
 	perMinute    = 30
 )
 
+// PerPerson limits how often one person can make this server call other
+// sites. Every route that does so shares one of these.
+func PerPerson() func(http.Handler) http.Handler {
+	return limit.New(perMinute, time.Minute).By(func(r *http.Request) string { return auth.UserID(r.Context()) })
+}
+
 // Routes adds POST /link-previews, for signed-in people.
-func Routes(svc *Service, requireUser func(http.Handler) http.Handler, log *slog.Logger) func(chi.Router) {
-	perPerson := limit.New(perMinute, time.Minute).By(func(r *http.Request) string { return auth.UserID(r.Context()) })
+func Routes(svc *Service, requireUser, perPerson func(http.Handler) http.Handler, log *slog.Logger) func(chi.Router) {
 	return func(r chi.Router) {
 		r.With(requireUser, perPerson).Post("/link-previews", func(w http.ResponseWriter, r *http.Request) {
 			var req struct {

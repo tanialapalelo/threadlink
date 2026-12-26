@@ -21,12 +21,19 @@ const (
 	lookupsPerMinute = 10
 )
 
+// uuidPattern keeps anything that is no ID away from the database.
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Options is what the routes need from the settings.
 type Options struct {
 	// TrustProxy takes the client's address from X-Real-IP.
 	TrustProxy bool
+	// Inside adds other features' routes under /spaces/{spaceID}. Only members
+	// reach them, and writes are refused once the space is closed.
+	Inside func(chi.Router)
+	// InsideAlways is for the few writes that a closed space still accepts:
+	// taking away what is your own.
+	InsideAlways func(chi.Router)
 }
 
 type handler struct {
@@ -52,21 +59,31 @@ func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options
 			// Every route that touches a space goes in here.
 			r.Route("/spaces/{spaceID}", func(r chi.Router) {
 				r.Use(h.requireMember)
-				r.Get("/", h.get)
-				r.Patch("/", h.rename)
-				r.Post("/invite", h.newInvite)
+				r.Group(func(r chi.Router) {
+					r.Use(h.requireOpen)
+					r.Get("/", h.get)
+					r.Patch("/", h.rename)
+					r.Post("/invite", h.newInvite)
+					if o.Inside != nil {
+						o.Inside(r)
+					}
+				})
+				if o.InsideAlways != nil {
+					o.InsideAlways(r)
+				}
 			})
 		})
 	}
 }
 
+type closedKey struct{}
+
 // requireMember is the one check in front of every space route. An outsider
-// gets the same answer as for a space that does not exist, and nobody can
-// write to a closed space.
+// gets the same answer as for a space that does not exist.
 func (h *handler) requireMember(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		spaceID := chi.URLParam(r, "spaceID")
-		if !uuidPattern.MatchString(spaceID) {
+		if !IsID(spaceID) {
 			h.fail(w, "check membership", ErrNotFound)
 			return
 		}
@@ -75,7 +92,16 @@ func (h *handler) requireMember(next http.Handler) http.Handler {
 			h.fail(w, "check membership", err)
 			return
 		}
-		if closed && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), closedKey{}, closed)))
+	})
+}
+
+// requireOpen refuses to change a closed space. It comes after requireMember.
+func (h *handler) requireOpen(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Closed unless requireMember said otherwise.
+		closed, known := r.Context().Value(closedKey{}).(bool)
+		if (closed || !known) && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.fail(w, "write to a space", ErrClosed)
 			return
 		}
@@ -149,6 +175,11 @@ func (h *handler) answer(w http.ResponseWriter, doing string, status int, body a
 // fail turns an error into its response. Codes are never logged: they let
 // anyone join.
 func (h *handler) fail(w http.ResponseWriter, doing string, err error) {
+	Fail(w, h.log, doing, err)
+}
+
+// Fail is also for the features inside a space, which meet the same errors.
+func Fail(w http.ResponseWriter, log *slog.Logger, doing string, err error) {
 	switch {
 	case errors.Is(err, ErrNoUser):
 		server.WriteError(w, http.StatusUnauthorized, "signed_out", "Please sign in.")
@@ -165,10 +196,13 @@ func (h *handler) fail(w http.ResponseWriter, doing string, err error) {
 	case errors.Is(err, ErrBadName):
 		server.WriteError(w, http.StatusBadRequest, "bad_request", "The request is missing something or is not valid.")
 	default:
-		h.log.Error(doing+" failed", "error", err)
+		log.Error(doing+" failed", "error", err)
 		server.WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on our side.")
 	}
 }
+
+// IsID reports whether text has the form of an ID.
+func IsID(text string) bool { return uuidPattern.MatchString(text) }
 
 // decode reads a small JSON body into v and reports whether it could.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {

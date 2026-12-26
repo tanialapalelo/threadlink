@@ -17,15 +17,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
+	"threadlink/api/internal/app"
 	"threadlink/api/internal/auth"
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/db"
 	"threadlink/api/internal/previews"
 	"threadlink/api/internal/safehttp"
-	"threadlink/api/internal/server"
-	"threadlink/api/internal/spaces"
 )
 
 const (
@@ -76,31 +73,29 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if cfg.GoogleClientID != "" {
 		google = auth.NewGoogleVerifier(cfg.GoogleClientID)
 	}
-	authService := auth.NewService(auth.NewRepository(conn), []byte(cfg.JWTSigningKey), google)
-
-	requireUser := auth.RequireUser([]byte(cfg.JWTSigningKey))
-
 	fetcher := previews.NewWebFetcher(safehttp.NewClient())
 	if cfg.PreviewFixtures {
 		fetcher = previews.NewFixtures()
 	}
+	api := app.New(conn, cfg, app.Outside{Google: google, Previews: fetcher}, version, log)
 
 	srv := &http.Server{
-		Addr: net.JoinHostPort("", cfg.Port),
-		Handler: server.New(server.Deps{
-			DB: conn, Version: version, Log: log,
-			Auth: auth.NewHandler(authService, cfg.TestLogin, log),
-			Routes: func(r chi.Router) {
-				spaces.Routes(spaces.NewService(conn), requireUser, spaces.Options{TrustProxy: cfg.TrustProxy}, log)(r)
-				previews.Routes(previews.NewService(conn, fetcher), requireUser, log)(r)
-			},
-		}),
+		Addr:              net.JoinHostPort("", cfg.Port),
+		Handler:           api.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
+
+	jobsCtx, stopJobs := context.WithCancel(ctx)
+	defer stopJobs()
+	jobsDone := make(chan struct{})
+	go func() {
+		defer close(jobsDone)
+		api.Jobs.Run(jobsCtx)
+	}()
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
@@ -118,6 +113,10 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	defer cancelStop()
 	if err := srv.Shutdown(stopCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("shut down: %w", err)
+	}
+	select {
+	case <-jobsDone:
+	case <-stopCtx.Done(): // a job cut off here is done again after the restart
 	}
 	return nil
 }
