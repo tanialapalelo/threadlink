@@ -95,7 +95,7 @@
   "form.send": "Send",
   "form.problem.url": "That isn’t a web address. Paste the whole link.",
   "form.problem.tag": "A tag can have 30 characters. Separate tags with commas.",
-  "form.problem.tags": "A link can have 20 tags.",
+  "form.problem.tags": "A link can have 20 tags, and a space 500.",
   "form.problem.closed": "This space is closed, so nothing can be added.",
   "form.problem.wait": "Too many tries. Wait a minute and try again.",
   "unsent.label": "Not sent yet",
