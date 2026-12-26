@@ -25,8 +25,11 @@ const (
 	// PreviewJob fills in the preview of a link that was sent without one.
 	PreviewJob = "preview"
 
-	pageSize      = 30
-	maxNoteLength = 1000
+	pageSize       = 30
+	maxNoteLength  = 1000
+	maxTagLength   = 30
+	maxTagsPerLink = 20
+	maxSearchWords = 10
 )
 
 // What can go wrong, apart from the database and the errors of spaces.
@@ -36,6 +39,9 @@ var (
 	ErrBadNote  = errors.New("note is too long")
 	ErrBadInput = errors.New("not valid")
 	ErrTakenID  = errors.New("another link has this ID")
+	ErrBadTag   = errors.New("tag name is not valid")
+	ErrTagTaken = errors.New("there is a tag with this name")
+	ErrManyTags = errors.New("too many tags on one link")
 )
 
 // Link is a link as one of the two people sees it.
@@ -51,6 +57,9 @@ type Link struct {
 	Unseen         bool      `json:"unseen"` // sent to them, and not opened yet
 	CreatedAt      time.Time `json:"created_at"`
 	Notes          []Note    `json:"notes"` // the sender's first
+	Tags           []Tag     `json:"tags"`
+	Saved          bool      `json:"saved"`          // by the person asking
+	SavedByOther   bool      `json:"saved_by_other"` // by the other one
 }
 
 // Note is what one of the two wrote about a link.
@@ -65,12 +74,49 @@ type Page struct {
 	// Next asks for the page after this one. Nil on the last page.
 	Next   *string `json:"next"`
 	Unseen int     `json:"unseen"` // in the whole space
+	// Total counts the matches on every page, and TotalAnywhere the ones that
+	// match the words with no other filter. Only for a search.
+	Total         *int `json:"total,omitempty"`
+	TotalAnywhere *int `json:"total_anywhere,omitempty"`
 }
 
-// Filter says which links to list.
+// Who sent a link, for Filter.
+const (
+	FromMe    = "me"
+	FromOther = "other"
+)
+
+// Filter says which links to list. Empty fields do not filter.
 type Filter struct {
 	Unseen bool
+	From   string // FromMe or FromOther
+	Type   string
+	TagID  string
+	// Search is words that must all be in the title, the domain or a note.
+	Search string
+	// Count asks for the totals.
+	Count  bool
 	Cursor string
+}
+
+func (f Filter) check() error {
+	switch f.From {
+	case "", FromMe, FromOther:
+	default:
+		return ErrBadInput
+	}
+	switch f.Type {
+	case "", previews.TypeVideo, previews.TypeReel, previews.TypePodcast, previews.TypeArticle, previews.TypeImage, previews.TypeLink:
+	default:
+		return ErrBadInput
+	}
+	if f.TagID != "" && !spaces.IsID(f.TagID) {
+		return ErrBadInput
+	}
+	if strings.ContainsRune(f.Search, 0) || !utf8.ValidString(f.Search) || len(strings.Fields(f.Search)) > maxSearchWords {
+		return ErrBadInput
+	}
+	return nil
 }
 
 // NewLink is a link to send.
@@ -78,6 +124,7 @@ type NewLink struct {
 	ID   string
 	URL  string
 	Note string
+	Tags []string
 }
 
 // Service holds the rules for links and notes. Callers have checked that the
@@ -118,6 +165,9 @@ func (s *Service) Version(ctx context.Context, spaceID string) (string, error) {
 
 // List returns one page of the space's links.
 func (s *Service) List(ctx context.Context, spaceID, userID string, f Filter) (Page, error) {
+	if err := f.check(); err != nil {
+		return Page{}, err
+	}
 	after, err := parseCursor(f.Cursor)
 	if err != nil {
 		return Page{}, err
@@ -133,8 +183,21 @@ func (s *Service) List(ctx context.Context, spaceID, userID string, f Filter) (P
 		next := cursor{last.CreatedAt, last.ID}.String()
 		page.Next = &next
 	}
-	page.Unseen, err = s.repo().countUnseen(ctx, spaceID, userID)
-	return page, err
+	if page.Unseen, err = s.repo().count(ctx, spaceID, userID, Filter{Unseen: true}); err != nil {
+		return Page{}, err
+	}
+	if f.Count {
+		total, err := s.repo().count(ctx, spaceID, userID, f)
+		if err != nil {
+			return Page{}, err
+		}
+		anywhere, err := s.repo().count(ctx, spaceID, userID, Filter{Search: f.Search})
+		if err != nil {
+			return Page{}, err
+		}
+		page.Total, page.TotalAnywhere = &total, &anywhere
+	}
+	return page, nil
 }
 
 // Get returns one link.
@@ -152,6 +215,10 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 		return Link{}, err
 	}
 	note, err := cleanNote(n.Note)
+	if err != nil {
+		return Link{}, err
+	}
+	tags, err := cleanTags(n.Tags)
 	if err != nil {
 		return Link{}, err
 	}
@@ -179,6 +246,11 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 		}
 		if note != "" {
 			if err := r.putNote(ctx, n.ID, userID, note); err != nil {
+				return err
+			}
+		}
+		for _, name := range tags {
+			if err := r.addTag(ctx, spaceID, n.ID, name); err != nil {
 				return err
 			}
 		}
@@ -234,6 +306,16 @@ func (s *Service) DeleteNote(ctx context.Context, spaceID, userID, linkID string
 }
 
 func (s *Service) changeNote(ctx context.Context, spaceID, userID, linkID, text string, touch touchFunc) (Link, error) {
+	return s.change(ctx, spaceID, userID, linkID, touch, func(r repository) error {
+		if text == "" {
+			return r.deleteNote(ctx, linkID, userID)
+		}
+		return r.putNote(ctx, linkID, userID, text)
+	})
+}
+
+// change runs fn on a link of this space, and returns the link after it.
+func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, touch touchFunc, fn func(repository) error) (Link, error) {
 	var link Link
 	err := s.inTx(ctx, func(r repository) error {
 		if err := touch(ctx, r.db, spaceID); err != nil {
@@ -242,15 +324,10 @@ func (s *Service) changeNote(ctx context.Context, spaceID, userID, linkID, text 
 		if _, err := r.get(ctx, spaceID, userID, linkID); err != nil {
 			return err
 		}
-		var err error
-		if text == "" {
-			err = r.deleteNote(ctx, linkID, userID)
-		} else {
-			err = r.putNote(ctx, linkID, userID, text)
-		}
-		if err != nil {
+		if err := fn(r); err != nil {
 			return err
 		}
+		var err error
 		link, err = r.get(ctx, spaceID, userID, linkID)
 		return err
 	})

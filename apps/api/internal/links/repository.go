@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"threadlink/api/internal/db"
@@ -22,7 +23,33 @@ type repository struct {
 // Unseen for person $2: sent to them, and not opened yet.
 const unseen = `(l.sender_id <> $2 AND NOT EXISTS (SELECT 1 FROM link_views v WHERE v.link_id = l.id AND v.user_id = $2))`
 
-const linkColumns = `l.id, l.url, l.title, l.thumbnail_url, l.domain, l.type, l.preview_pending, l.sender_id = $2, ` + unseen + `, l.created_at`
+// matches is a Filter as SQL. The words are LIKE patterns, and each of them has
+// to be somewhere.
+const matches = `
+	    (NOT $3::boolean OR ` + unseen + `)
+	AND ($4::text = '' OR ($4 = 'me') = (l.sender_id = $2))
+	AND ($5::text = '' OR l.type = $5)
+	AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM link_tags lt WHERE lt.link_id = l.id AND lt.tag_id = $6))
+	AND NOT EXISTS (
+	    SELECT 1 FROM unnest($7::text[]) word
+	    WHERE NOT (l.title ILIKE word OR l.domain ILIKE word
+	               OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.text ILIKE word)))`
+
+func filterArgs(spaceID, userID string, f Filter) []any {
+	var tagID any
+	if f.TagID != "" {
+		tagID = f.TagID
+	}
+	words := strings.Fields(f.Search)
+	for i, w := range words {
+		words[i] = "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w) + "%"
+	}
+	return []any{spaceID, userID, f.Unseen, f.From, f.Type, tagID, words}
+}
+
+const linkColumns = `l.id, l.url, l.title, l.thumbnail_url, l.domain, l.type, l.preview_pending, l.sender_id = $2, ` + unseen + `, l.created_at,
+	EXISTS (SELECT 1 FROM saves s WHERE s.link_id = l.id AND s.user_id = $2),
+	EXISTS (SELECT 1 FROM saves s WHERE s.link_id = l.id AND s.user_id <> $2)`
 
 func (r repository) changedAt(ctx context.Context, spaceID string) (time.Time, error) {
 	var at time.Time
@@ -39,11 +66,20 @@ func (r repository) list(ctx context.Context, spaceID, userID string, f Filter, 
 	}
 	return r.query(ctx, userID,
 		`SELECT `+linkColumns+` FROM links l
-		 WHERE l.space_id = $1
-		   AND (NOT $3::boolean OR `+unseen+`)
-		   AND ($4::timestamptz IS NULL OR (l.created_at, l.id) < ($4, $5::uuid))
-		 ORDER BY l.created_at DESC, l.id DESC LIMIT $6`,
-		spaceID, userID, f.Unseen, afterAt, afterID, limit)
+		 WHERE l.space_id = $1 AND `+matches+`
+		   AND ($8::timestamptz IS NULL OR (l.created_at, l.id) < ($8, $9::uuid))
+		 ORDER BY l.created_at DESC, l.id DESC LIMIT $10`,
+		append(filterArgs(spaceID, userID, f), afterAt, afterID, limit)...)
+}
+
+func (r repository) count(ctx context.Context, spaceID, userID string, f Filter) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM links l WHERE l.space_id = $1 AND `+matches,
+		filterArgs(spaceID, userID, f)...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count links: %w", err)
+	}
+	return n, nil
 }
 
 func (r repository) get(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
@@ -62,8 +98,9 @@ func (r repository) get(ctx context.Context, spaceID, userID, linkID string) (Li
 func (r repository) query(ctx context.Context, userID, query string, args ...any) ([]Link, error) {
 	links := []Link{}
 	err := r.each(ctx, "read links", func(rows *sql.Rows) error {
-		l := Link{Notes: []Note{}}
-		err := rows.Scan(&l.ID, &l.URL, &l.Title, &l.ThumbnailURL, &l.Domain, &l.Type, &l.PreviewPending, &l.Mine, &l.Unseen, &l.CreatedAt)
+		l := Link{Notes: []Note{}, Tags: []Tag{}}
+		err := rows.Scan(&l.ID, &l.URL, &l.Title, &l.ThumbnailURL, &l.Domain, &l.Type, &l.PreviewPending, &l.Mine, &l.Unseen, &l.CreatedAt,
+			&l.Saved, &l.SavedByOther)
 		links = append(links, l)
 		return err
 	}, query, args...)
@@ -87,6 +124,19 @@ func (r repository) query(ctx context.Context, userID, query string, args ...any
 		return nil
 	}, `SELECT n.link_id, n.author_id = $2, n.text FROM notes n JOIN links l ON l.id = n.link_id
 	    WHERE n.link_id = ANY($1::uuid[]) ORDER BY n.author_id = l.sender_id DESC`, ids, userID)
+	if err != nil {
+		return nil, err
+	}
+	err = r.each(ctx, "read tags", func(rows *sql.Rows) error {
+		var id string
+		var t Tag
+		if err := rows.Scan(&id, &t.ID, &t.Name); err != nil {
+			return err
+		}
+		byID[id].Tags = append(byID[id].Tags, t)
+		return nil
+	}, `SELECT lt.link_id, t.id, t.name FROM link_tags lt JOIN tags t ON t.id = lt.tag_id
+	    WHERE lt.link_id = ANY($1::uuid[]) ORDER BY lower(t.name)`, ids)
 	return links, err
 }
 
@@ -106,15 +156,6 @@ func (r repository) each(ctx context.Context, doing string, scan func(*sql.Rows)
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	return nil
-}
-
-func (r repository) countUnseen(ctx context.Context, spaceID, userID string) (int, error) {
-	var n int
-	err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM links l WHERE l.space_id = $1 AND `+unseen, spaceID, userID).Scan(&n)
-	if err != nil {
-		return 0, fmt.Errorf("count unseen links: %w", err)
-	}
-	return n, nil
 }
 
 // insert reports false when a link with this ID is there already.
