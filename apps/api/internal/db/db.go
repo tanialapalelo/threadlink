@@ -35,6 +35,7 @@ func Connect(ctx context.Context, dsn string) (*sql.DB, error) {
 	cfg.RuntimeParams["statement_timeout"] = statementTimeout
 	conn := stdlib.OpenDB(*cfg)
 	conn.SetMaxOpenConns(maxConns)
+	conn.SetMaxIdleConns(maxConns / 2) // the job workers ask all the time
 	if err := conn.PingContext(ctx); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("reach database: %w", err)

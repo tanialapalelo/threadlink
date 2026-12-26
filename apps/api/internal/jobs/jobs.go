@@ -20,6 +20,9 @@ import (
 const (
 	// MaxAttempts is how often a job is tried.
 	MaxAttempts = 3
+	// A last attempt that a restart cut off is done again, but not forever: the
+	// job may be what stops the API.
+	giveUpAfter = MaxAttempts + 2
 
 	// lease is how long a job belongs to the worker that took it. Longer than
 	// any job may take.
@@ -101,8 +104,7 @@ func (r *Runner) Next(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("take job: %w", err)
 	}
 
-	if attempts > MaxAttempts {
-		// Its last attempt never came to an end, so it may be what stops the API.
+	if attempts > giveUpAfter {
 		r.log.Error("job given up", "kind", kind, "job", id)
 		if _, err := r.db.ExecContext(ctx, `DELETE FROM jobs WHERE id = $1`, id); err != nil {
 			return true, fmt.Errorf("give up job: %w", err)
