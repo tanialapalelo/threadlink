@@ -6,10 +6,15 @@ CREATE TABLE push_subscriptions (
     endpoint TEXT UNIQUE NOT NULL,
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    -- The key of this server that the browser agreed to. With another one its
+    -- messages would be refused.
+    server_key TEXT NOT NULL,
+    -- The app confirms its device whenever it opens. One that was not confirmed
+    -- for as long as a session lasts belongs to nobody who is signed in.
+    confirmed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id, created_at);
+CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id, confirmed_at);
 
 -- A person without a row has the defaults.
 CREATE TABLE notification_settings (

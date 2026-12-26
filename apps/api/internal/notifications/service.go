@@ -13,7 +13,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // the timezones, for a server without them
 
@@ -26,7 +28,9 @@ const (
 	Job = "notify"
 
 	maxDevices = 10
-	clock      = "15:04"
+	// sendTimeout is for all devices of a person together. Other jobs wait.
+	sendTimeout = 8 * time.Second
+	clock       = "15:04"
 )
 
 // What can go wrong, apart from the database.
@@ -129,11 +133,29 @@ func zone(name string) (*time.Location, error) {
 	return time.LoadLocation(name)
 }
 
+// pushHosts are the push services of the browsers there are. Any other address
+// did not come from a browser.
+var pushHosts = []string{
+	"fcm.googleapis.com",        // Chrome, Edge, Android
+	"push.services.mozilla.com", // Firefox
+	"push.apple.com",            // Safari
+	"notify.windows.com",        // Edge on Windows
+}
+
+func isPushHost(host string) bool {
+	return slices.ContainsFunc(pushHosts, func(known string) bool {
+		return host == known || strings.HasSuffix(host, "."+known)
+	})
+}
+
 // AddDevice lets a browser receive messages. The oldest is dropped when a
 // person has too many.
 func (s *Service) AddDevice(ctx context.Context, userID, endpoint, p256dh, auth string) error {
+	if s.from == nil {
+		return ErrBad // the settings said so, without a public key
+	}
 	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(endpoint) > 1024 || !printable(endpoint) {
+	if err != nil || u.Scheme != "https" || !isPushHost(u.Hostname()) || u.User != nil || len(endpoint) > 1024 || !printable(endpoint) {
 		return ErrBad
 	}
 	point, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(p256dh, "="))
@@ -146,7 +168,7 @@ func (s *Service) AddDevice(ctx context.Context, userID, endpoint, p256dh, auth 
 	if secret, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(auth, "=")); err != nil || len(secret) != 16 {
 		return ErrBad
 	}
-	return s.repo().addDevice(ctx, userID, device{endpoint, p256dh, auth}, maxDevices)
+	return s.repo().addDevice(ctx, userID, device{endpoint, p256dh, auth}, s.from.public, maxDevices)
 }
 
 func printable(text string) bool {
@@ -188,26 +210,36 @@ func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) e
 	if (e.About == NewLink && !settings.Links) || (e.About == NewNote && !settings.Notes) || settings.isQuiet(s.now()) {
 		return nil
 	}
-	devices, err := s.repo().devices(ctx, to.userID)
+	devices, err := s.repo().devices(ctx, to.userID, s.from.public)
 	if err != nil {
 		return err
 	}
 
-	failed := 0
-	for _, d := range devices {
-		err := send(ctx, s.client, s.from, d, to.message(e))
+	errs := make([]error, len(devices))
+	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i, d := range devices {
+		wg.Go(func() { errs[i] = send(sendCtx, s.client, s.from, d, to.message(e)) })
+	}
+	wg.Wait()
+
+	later := 0
+	for i, err := range errs {
 		if errors.Is(err, errGone) {
-			err = s.repo().removeDevice(ctx, to.userID, d.endpoint)
+			err = s.repo().removeDevice(ctx, to.userID, devices[i].endpoint)
 		}
 		if err != nil {
-			failed++
 			s.log.Warn("notification not sent", "error", err)
+		}
+		if errors.Is(err, errLater) {
+			later++
 		}
 	}
 	// Trying again repeats it on the devices that have it. Only worth it if
 	// none does.
-	if failed > 0 && failed == len(devices) {
-		return errors.New("no device was reached")
+	if later > 0 && later == len(devices) {
+		return errLater
 	}
 	return nil
 }

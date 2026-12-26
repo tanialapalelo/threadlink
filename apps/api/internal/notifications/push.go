@@ -16,8 +16,12 @@ import (
 // How long a push service keeps a message for a device that is off, in seconds.
 const timeToLive = 24 * 60 * 60
 
-// errGone means the browser no longer wants messages at this address.
-var errGone = errors.New("device is gone")
+var (
+	// errGone means the browser no longer wants messages at this address.
+	errGone = errors.New("device is gone")
+	// errLater means the push service may take it on another try.
+	errLater = errors.New("push service did not take it now")
+)
 
 // Identity is who this server is to the push services (VAPID).
 type Identity struct {
@@ -73,12 +77,14 @@ func send(ctx context.Context, client *http.Client, from *Identity, d device, m 
 			Subscriber: from.subject, VAPIDPublicKey: from.public, VAPIDPrivateKey: from.private,
 		})
 	if err != nil {
-		return errors.New("push service did not answer")
+		return errLater
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
 		return errGone
+	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500:
+		return errLater
 	case res.StatusCode >= 300:
 		return fmt.Errorf("push service answered %d", res.StatusCode)
 	}
