@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { aLink, aPage, json, spaceApi, together } from "@/test-helpers";
 import { SpaceGate } from "../space-gate";
@@ -60,6 +60,27 @@ test("a link that is put back stays while the list does not have it yet", async 
   fireEvent.click(await screen.findByRole("button", { name: "Save Kyoto by train again" }));
   await waitFor(() => expect(api.calls("PUT /spaces/s1/links/l1/saved")).toHaveLength(1));
   expect(screen.getByRole("button", { name: "Remove Kyoto by train from saved" })).toBeInTheDocument();
+});
+
+test("a link that was put back and then unsaved elsewhere goes", async () => {
+  let saved = [aLink({ saved: true })];
+  const api = renderSaved({
+    "GET /spaces/s1/saved": () => json(200, aPage(saved)),
+    "DELETE /spaces/s1/links/l1/saved": () => json(200, aLink()),
+    "PUT /spaces/s1/links/l1/saved": () => json(200, aLink({ saved: true })),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Remove Kyoto by train from saved" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Kyoto by train again" }));
+  await waitFor(() => expect(api.calls("GET /spaces/s1/saved").length).toBeGreaterThan(1));
+  await act(async () => {});
+  saved = [];
+  // A failed check reads everything again with the next one.
+  const news = api.routes["GET /spaces/s1/links?unseen=true"];
+  api.routes["GET /spaces/s1/links?unseen=true"] = () => json(502, {});
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  api.routes["GET /spaces/s1/links?unseen=true"] = news;
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  expect(await screen.findByRole("heading", { name: "Nothing saved yet" })).toBeInTheDocument();
 });
 
 test("removed links keep their place", () => {

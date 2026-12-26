@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import { ApiError, isSignedOut } from "@/lib/api";
-import { addTag, getPreview, putNote, sendLink, type Link, type NewLink, type Preview } from "@/lib/links";
+import { getPreview, sendLink, sendLinkAgain, type Preview } from "@/lib/links";
 import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { otherName } from "@/lib/spaces";
@@ -29,13 +29,6 @@ const problems: Record<string, MessageKey> = {
 /** What to say when the API refused a link. */
 export function sendProblem(err: unknown): MessageKey {
   return (err instanceof ApiError && err.code && problems[err.code]) || "error.retry";
-}
-
-// An earlier try may have arrived after all, with the note and tags of then.
-async function catchUp(spaceId: string, sent: Link, wanted: NewLink) {
-  if ((sent.notes.find((n) => n.mine)?.text ?? "") !== wanted.note) await putNote(spaceId, sent.id, wanted.note);
-  const has = new Set(sent.tags.map((tag) => tag.name.toLowerCase()));
-  for (const name of wanted.tags) if (!has.has(name.toLowerCase())) await addTag(spaceId, sent.id, name);
 }
 
 type Props = { initialUrl?: string; onSent: () => void };
@@ -74,15 +67,12 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
     const again = tried.current?.url === address;
     if (!tried.current || !again) tried.current = { id: crypto.randomUUID(), url: address };
     const link = { id: tried.current.id, url: address, note: note.trim(), tags: splitTags(tags) };
-    let arrived = false;
     try {
-      const sent = await sendLink(space.id, link);
-      arrived = true;
-      if (again) await catchUp(space.id, sent, link);
+      await (again ? sendLinkAgain : sendLink)(space.id, link);
     } catch (err) {
       // Closed meanwhile: nobody sees the problem here, so the feed shows it.
       const keep = !shown.current || (err instanceof ApiError && err.kind === "network");
-      const kept = keep && !arrived && keepUnsent(unsentKey(me.id, space.id), link);
+      const kept = keep && keepUnsent(unsentKey(me.id, space.id), link);
       if (!kept) {
         if (!isSignedOut(err)) setProblem(sendProblem(err));
         setBusy(false);

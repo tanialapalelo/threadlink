@@ -73,7 +73,12 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
 
   async function readJSON(res: Response): Promise<unknown> {
     if (res.status === 204) return null;
-    return res.json().catch(() => null);
+    try {
+      return await res.json();
+    } catch (err) {
+      // Cut off halfway, or not from the API at all. Never taken for an answer.
+      throw new ApiError(err instanceof SyntaxError ? "server" : "network", res.status);
+    }
   }
 
   // Posts to a sign-in route and keeps the access token it returns.

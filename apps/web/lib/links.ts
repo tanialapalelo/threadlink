@@ -65,8 +65,23 @@ export async function getPreview(url: string): Promise<Preview> {
   return (await api.request("/link-previews", json("POST", { url }))) as Preview;
 }
 
+const SEND_TIMEOUT_MS = 30_000;
+
 export async function sendLink(spaceId: string, link: NewLink): Promise<Link> {
-  return (await api.request(`/spaces/${spaceId}/links`, json("POST", link))) as Link;
+  // Its ID makes it safe to send again, so it need not wait forever.
+  const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
+  return (await api.request(`/spaces/${spaceId}/links`, { ...json("POST", link), signal })) as Link;
+}
+
+/**
+ * Sends a link that may have arrived before without us knowing. The API then
+ * keeps the note and tags of that time, so newer ones are added.
+ */
+export async function sendLinkAgain(spaceId: string, link: NewLink): Promise<void> {
+  const sent = await sendLink(spaceId, link);
+  if ((sent.notes.find((n) => n.mine)?.text ?? "") !== link.note) await putNote(spaceId, sent.id, link.note);
+  const has = new Set(sent.tags.map((tag) => tag.name.toLowerCase()));
+  for (const name of link.tags) if (!has.has(name.toLowerCase())) await addTag(spaceId, sent.id, name);
 }
 
 export async function deleteLink(spaceId: string, linkId: string): Promise<void> {

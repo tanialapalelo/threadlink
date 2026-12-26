@@ -26,12 +26,18 @@ export function withRemoved(links: Link[], removed: Removed[]): Link[] {
 }
 
 export function Saved() {
-  const { space } = useSpace();
+  const { space, refresh } = useSpace();
   const list = useLinks("saved");
   // Taken off, but still on screen until this page is left: a mistaken tap can
   // be undone.
   const [removed, setRemoved] = useState<Removed[]>([]);
   const [failed, setFailed] = useState(false);
+  // Once the list has a link again that was put back, the list decides.
+  const [read, setRead] = useState(list.page);
+  if (read !== list.page) {
+    setRead(list.page);
+    setRemoved((now) => now.filter((r) => r.off || !list.page?.links.some((l) => l.id === r.link.id)));
+  }
   const name = otherName(space);
   const links = withRemoved(list.page?.links ?? [], removed);
   const isOff = (link: Link) => removed.some((r) => r.link.id === link.id && r.off);
@@ -52,6 +58,9 @@ export function Saved() {
     mark(off);
     saving.current = saving.current
       .then(() => setSaved(space.id, link.id, !off))
+      .then(() => {
+        if (!off) refresh();
+      })
       .catch(() => {
         mark(!off);
         setFailed(true);

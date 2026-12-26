@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { fakeApi, json } from "@/test-helpers";
+import { aLink, fakeApi, json } from "@/test-helpers";
 import { clearUnsent, keepUnsent, readUnsent, removeUnsent, resendAll, unsentKey } from "./unsent";
 
 const key = unsentKey("u1", "s1");
 const link = (id: string) => ({ id, url: `https://example.com/${id}`, note: "", tags: [] });
+
+// The API's answer to a link that is new to it.
+function arrived(init: RequestInit) {
+  const { id, note } = JSON.parse(String(init.body));
+  return aLink({ id, mine: true, notes: note ? [{ mine: true, text: note }] : [] });
+}
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -25,7 +31,7 @@ test("keeps each link once, newest first, apart for every person", () => {
 test("sends them with their own ID, oldest first", async () => {
   keepUnsent(key, link("a"));
   keepUnsent(key, link("b"));
-  const api = fakeApi({ "POST /spaces/s1/links": () => json(201, {}) });
+  const api = fakeApi({ "POST /spaces/s1/links": (init) => json(201, arrived(init)) });
 
   expect(await resendAll(key, "s1")).toBe(2);
 
@@ -43,7 +49,7 @@ test("without a connection they all stay; a refused one stays and the rest goes"
   expect(readUnsent(key)).toHaveLength(2);
 
   api.routes["POST /spaces/s1/links"] = (init) =>
-    String(init.body).includes('"a"') ? json(400, { error: "bad_url" }) : json(201, {});
+    String(init.body).includes('"a"') ? json(400, { error: "bad_url" }) : json(201, arrived(init));
   expect(await resendAll(key, "s1")).toBe(1);
   expect(readUnsent(key).map((l) => l.id)).toEqual(["a"]);
 });
@@ -53,7 +59,7 @@ test("one removed while the others are sent does not go, and nothing is sent twi
   keepUnsent(key, link("b"));
   let answer = () => {};
   const api = fakeApi({
-    "POST /spaces/s1/links": () => new Promise<Response>((done) => (answer = () => done(json(201, {})))),
+    "POST /spaces/s1/links": (init) => new Promise<Response>((done) => (answer = () => done(json(201, arrived(init))))),
   });
   const both = [resendAll(key, "s1"), resendAll(key, "s1")];
   await vi.waitFor(() => expect(api.calls("POST /spaces/s1/links")).toHaveLength(1));
@@ -61,6 +67,16 @@ test("one removed while the others are sent does not go, and nothing is sent twi
   answer();
   expect(await Promise.all(both)).toEqual([1, 1]);
   expect(api.calls("POST /spaces/s1/links")).toHaveLength(1);
+});
+
+test("a note written after a try that had arrived is added", async () => {
+  keepUnsent(key, { ...link("a"), note: "New" });
+  const api = fakeApi({
+    "POST /spaces/s1/links": () => json(201, aLink({ id: "a", mine: true, notes: [{ mine: true, text: "Old" }] })),
+    "PUT /spaces/s1/links/a/note": () => json(200, aLink()),
+  });
+  expect(await resendAll(key, "s1")).toBe(1);
+  expect(String(api.calls("PUT /spaces/s1/links/a/note")[0][1]?.body)).toContain("New");
 });
 
 test("something else in storage is not a problem", () => {

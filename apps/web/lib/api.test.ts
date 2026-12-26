@@ -270,3 +270,9 @@ test("restoreSession that finds no session does not tell the listeners", async (
   await expect(api.restoreSession()).rejects.toMatchObject({ kind: "signed_out" });
   expect(ended).not.toHaveBeenCalled();
 });
+
+test("an answer that is cut off is a problem with the connection, not an empty answer", async () => {
+  const cut = new ReadableStream({ start: (c) => c.error(new DOMException("timed out", "TimeoutError")) });
+  const { fetchFn } = fakeAPI(() => new Response(cut, { status: 200 }));
+  await expect(createApiClient(fetchFn).request("/spaces")).rejects.toMatchObject({ kind: "network" });
+});

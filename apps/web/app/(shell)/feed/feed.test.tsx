@@ -118,7 +118,8 @@ test("without a connection the link waits on this device, and is sent when it is
   expect(await screen.findByText("Not sent yet")).toBeInTheDocument();
   expect(readUnsent(unsentKey("u1", "s1"))).toHaveLength(1);
 
-  api.routes[send] = () => json(201, {});
+  api.routes[send] = () => json(201, aLink());
+  api.routes["PUT /spaces/s1/links/l1/note"] = api.routes["POST /spaces/s1/links/l1/tags"] = () => json(200, aLink());
   act(() => void window.dispatchEvent(new Event("online")));
   await waitFor(() => expect(screen.queryByText("Not sent yet")).not.toBeInTheDocument());
 });

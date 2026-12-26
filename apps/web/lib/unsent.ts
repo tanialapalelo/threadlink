@@ -2,7 +2,7 @@
 // this device only, per person and space, until they are sent or removed.
 
 import { ApiError } from "./api";
-import { sendLink, type NewLink } from "./links";
+import { sendLinkAgain, type NewLink } from "./links";
 
 export type Unsent = NewLink & { at: string };
 
@@ -86,7 +86,7 @@ export function clearUnsent(personId: string): void {
  * Throws when it stays unsent.
  */
 export async function resend(key: string, spaceId: string, link: Unsent): Promise<void> {
-  await sendLink(spaceId, { id: link.id, url: link.url, note: link.note, tags: link.tags });
+  await sendLinkAgain(spaceId, { id: link.id, url: link.url, note: link.note, tags: link.tags });
   removeUnsent(key, link.id);
 }
 
