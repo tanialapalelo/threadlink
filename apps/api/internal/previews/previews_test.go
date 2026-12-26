@@ -207,7 +207,7 @@ func TestRoute(t *testing.T) {
 	key := []byte(strings.Repeat("k", 32))
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
-	h := server.New(server.Deps{DB: conn, Log: log, Routes: Routes(NewService(conn, fetcher), auth.RequireUser(key), log)})
+	h := server.New(server.Deps{DB: conn, Log: log, Routes: Routes(NewService(conn, fetcher), auth.RequireUser(key), PerPerson(), log)})
 	call := func(person, body string) (int, Preview, string) {
 		req := httptest.NewRequest("POST", "/link-previews", strings.NewReader(body))
 		if person != "" {
