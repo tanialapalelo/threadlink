@@ -133,11 +133,9 @@ func TestWhatCannotBeSent(t *testing.T) {
 
 func TestPagesNewestFirst(t *testing.T) {
 	p := newPair(t)
-	// Every third one shares its time with others, so the ID has to decide.
-	for i := range 65 {
-		p.Send(p.alya, p.space, i, plain, "")
-		p.Exec(`UPDATE links SET created_at = '2026-12-01'::timestamptz + make_interval(mins => $2) WHERE id = $1`, apitest.ID(i), i/3)
-	}
+	p.Fill("Alya", p.space, 65)
+	// Most share their time with another, so the ID has to decide.
+	p.Exec(`UPDATE links SET created_at = date_trunc('hour', created_at)`)
 	var got []string
 	query := ""
 	for pages := 1; ; pages++ {
@@ -173,14 +171,27 @@ func TestNothingChangedIs304(t *testing.T) {
 	ask := func(tag string) int { return p.Call("GET", p.path(""), p.budi, "", "If-None-Match", tag).Status }
 
 	last := tag()
-	if ask(last) != 304 {
+	if ask(last) != 304 || ask("W/"+last) != 304 {
 		t.Fatal("nothing changed, and it was not a 304")
 	}
+	// The other person sees different answers, so their copy is no use.
+	if res := p.Call("GET", p.path(""), p.alya, "", "If-None-Match", last); res.Status != 200 || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("the other person: got %d %v", res.Status, res.Header)
+	}
+	p.tag(p.alya, 1, "travel")
+	tagPath := "/spaces/" + p.space + "/tags/" + p.tags()[0].ID
+	last = tag()
 	one := p.path("/" + apitest.ID(1))
 	for _, write := range [][4]string{
 		{"PUT", one + "/seen", p.budi, ""},
 		{"PUT", one + "/note", p.budi, `{"text":"yes"}`},
 		{"DELETE", one + "/note", p.budi, ""},
+		{"PUT", one + "/saved", p.budi, ""},
+		{"DELETE", one + "/saved", p.budi, ""},
+		{"POST", one + "/tags", p.budi, `{"name":"kyoto"}`},
+		{"PATCH", tagPath, p.budi, `{"name":"trips"}`},
+		{"DELETE", one + tagPath[len("/spaces/"+p.space):], p.budi, ""},
+		{"DELETE", tagPath, p.budi, ""},
 		{"PATCH", "/spaces/" + p.space, p.alya, `{"name":"Us"}`},
 		{"DELETE", one, p.alya, ""},
 	} {
@@ -192,6 +203,23 @@ func TestNothingChangedIs304(t *testing.T) {
 		}
 		last = tag()
 	}
+	p.Send(p.alya, p.space, 2, pixar, "")
+	last = tag()
+	if p.DoJobs(); ask(last) != 200 {
+		t.Error("a preview that came later did not count as a change")
+	}
+}
+
+// Each link can make this server call another site.
+func TestSendingIsLimitedPerPerson(t *testing.T) {
+	p := newPair(t)
+	for i := range 30 {
+		p.Send(p.alya, p.space, i, plain, "")
+	}
+	body := fmt.Sprintf(`{"id":%q,"url":%q}`, apitest.ID(30), plain)
+	p.Want(p.Call("POST", p.path(""), p.alya, body), 429, "too_many_tries")
+	p.Want(p.Call("POST", "/link-previews", p.alya, `{"url":"https://example.com"}`), 429, "too_many_tries")
+	p.Want(p.Call("POST", p.path(""), p.budi, body), 201, "")
 }
 
 func TestNotesFromBoth(t *testing.T) {

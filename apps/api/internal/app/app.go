@@ -37,7 +37,8 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 	authService := auth.NewService(auth.NewRepository(conn), key, out.Google)
 	previewService := previews.NewService(conn, out.Previews)
 	linkService := links.NewService(conn, previewService)
-	inside, always := links.Routes(linkService, log)
+	perPerson := previews.PerPerson()
+	inside, always := links.Routes(linkService, perPerson, log)
 
 	return App{
 		Handler: server.New(server.Deps{
@@ -47,7 +48,7 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 				spaces.Routes(spaces.NewService(conn), requireUser, spaces.Options{
 					TrustProxy: cfg.TrustProxy, Inside: inside, InsideAlways: always,
 				}, log)(r)
-				previews.Routes(previewService, requireUser, log)(r)
+				previews.Routes(previewService, requireUser, perPerson, log)(r)
 			},
 		}),
 		Jobs: jobs.NewRunner(conn, map[string]jobs.Handler{

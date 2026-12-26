@@ -85,9 +85,7 @@ func TestSavedIsPersonal(t *testing.T) {
 	saved := func(token, query string) links.SavedPage {
 		return apitest.Read[links.SavedPage](p.API, p.Want(p.Call("GET", "/spaces/"+p.space+"/saved"+query, token, ""), 200, ""))
 	}
-	for i := range 32 {
-		p.Send(p.alya, p.space, i, plain, "")
-	}
+	p.Fill("Alya", p.space, 32)
 	// Saved in the opposite order, so the time of saving decides.
 	for i := 31; i >= 0; i-- {
 		p.Want(p.Call("PUT", p.path("/"+apitest.ID(i)+"/saved"), p.budi, ""), 200, "")

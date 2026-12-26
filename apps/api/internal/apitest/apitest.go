@@ -116,6 +116,17 @@ func (a *API) Send(token, space string, n int, url, note string) Response {
 		fmt.Sprintf(`{"id":%q,"url":%q,"note":%q}`, ID(n), url, note)), 201, "")
 }
 
+// Fill puts links 0 to n-1 in the space, sent by the person called name, one
+// minute after another. It goes around the limit on sending.
+func (a *API) Fill(name, space string, n int) {
+	a.T.Helper()
+	for i := range n {
+		a.Exec(`INSERT INTO links (id, space_id, sender_id, url, domain, type, preview_pending, created_at)
+		        SELECT $1, $2, id, 'https://example.com/a', 'example.com', 'link', false,
+		               '2026-12-01'::timestamptz + make_interval(mins => $4) FROM users WHERE name = $3`, ID(i), space, name, i)
+	}
+}
+
 // Exec changes the database directly.
 func (a *API) Exec(query string, args ...any) {
 	a.T.Helper()

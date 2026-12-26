@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,12 +23,13 @@ type handler struct {
 }
 
 // Routes returns the routes under /spaces/{spaceID}: the ones a closed space
-// refuses to write through, and the ones it always accepts.
-func Routes(svc *Service, log *slog.Logger) (inside, always func(chi.Router)) {
+// refuses to write through, and the ones it always accepts. perPerson limits
+// sending, because a link makes this server call another site.
+func Routes(svc *Service, perPerson func(http.Handler) http.Handler, log *slog.Logger) (inside, always func(chi.Router)) {
 	h := &handler{svc: svc, log: log}
 	inside = func(r chi.Router) {
 		r.Get("/links", h.list)
-		r.Post("/links", h.add)
+		r.With(perPerson).Post("/links", h.add)
 		r.With(h.requireID).Get("/links/{linkID}", h.get)
 		r.With(h.requireID).Put("/links/{linkID}/seen", h.see)
 		r.With(h.requireID).Put("/links/{linkID}/note", h.writeNote)
@@ -72,9 +74,12 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list links", err)
 		return
 	}
-	tag := `"` + version + `"`
+	// With the person in it: the two see different answers at one address.
+	tag := `"` + version + "." + userID + `"`
 	w.Header().Set("ETag", tag)
-	if r.Header.Get("If-None-Match") == tag {
+	// A proxy that compresses the answer puts W/ in front of the tag.
+	if strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == tag {
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
