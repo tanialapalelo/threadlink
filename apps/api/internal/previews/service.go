@@ -4,6 +4,7 @@ package previews
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/url"
 	"time"
 
@@ -11,6 +12,9 @@ import (
 )
 
 const keepFor = 24 * time.Hour
+
+// ErrNoAnswer means the site did not answer now. Later it may.
+var ErrNoAnswer = errors.New("site did not answer")
 
 // Preview describes a link. Title and thumbnail are empty when the site gave
 // none; the domain and type are always there.
@@ -43,23 +47,25 @@ func (s *Service) Known(ctx context.Context, u *url.URL) (p Preview, complete bo
 	return describe(u, f), ok, nil
 }
 
-// Find returns the preview, asking the site if needed. When the site does not
-// answer in time, the error comes with what is known anyway.
+// Find returns the preview, asking the site if needed. Any error comes with
+// what is known anyway; it is ErrNoAnswer when only the site is to blame.
 func (s *Service) Find(ctx context.Context, u *url.URL) (Preview, error) {
 	p, complete, err := s.Known(ctx, u)
-	if err != nil || complete {
-		return p, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, safehttp.Timeout)
-	defer cancel()
-	f, err := s.fetcher.Fetch(ctx, u)
 	if err != nil {
-		return p, err
+		return describe(u, Found{}), err
 	}
-	if err := (repository{s.db}).put(ctx, u.String(), f, keepFor); err != nil {
-		return p, err
+	if complete {
+		return p, nil
 	}
-	return describe(u, f), nil
+	fetchCtx, cancel := context.WithTimeout(ctx, safehttp.Timeout)
+	defer cancel()
+	f, err := s.fetcher.Fetch(fetchCtx, u)
+	if err != nil {
+		// Without the cause: it can hold the full address.
+		return p, ErrNoAnswer
+	}
+	// Not with fetchCtx, which a slow site may have used up.
+	return describe(u, f), repository{s.db}.put(ctx, u.String(), f, keepFor)
 }
 
 func describe(u *url.URL, f Found) Preview {

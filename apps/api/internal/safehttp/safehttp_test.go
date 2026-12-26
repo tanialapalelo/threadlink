@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"strings"
 	"testing"
 )
 
@@ -40,19 +39,13 @@ func get(t *testing.T, c *http.Client, url string) (*http.Response, error) {
 	return res, err
 }
 
-func TestAServerOnThisMachineIsNeverReached(t *testing.T) {
-	reached := false
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
-	defer srv.Close()
-	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
-	// An address, a name that is looked up, and other ways to write 127.0.0.1.
-	for _, host := range []string{"127.0.0.1", "localhost", "[::ffff:127.0.0.1]", "0.0.0.0"} {
-		if _, err := get(t, NewClient(), "http://"+host+port); err == nil {
-			t.Errorf("%s: no error", host)
+// Port 80 is allowed, so only the address can be the reason. localhost is a
+// name, which has to be looked up first.
+func TestThisMachineIsRefusedAlsoByName(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "localhost", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0"} {
+		if _, err := get(t, NewClient(), "http://"+host+"/"); !errors.Is(err, ErrBlocked) {
+			t.Errorf("%s: got %v, want blocked", host, err)
 		}
-	}
-	if reached {
-		t.Fatal("the server was reached")
 	}
 }
 
