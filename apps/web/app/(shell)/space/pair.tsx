@@ -3,67 +3,34 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import { InviteActions } from "@/components/invite-actions";
-import { LoadingFeed } from "@/components/loading";
-import { ServerProblem } from "@/components/server-problem";
 import { TextField } from "@/components/text-field";
-import { ApiError, isSignedOut } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { t } from "@/lib/messages";
+import { useSpace } from "@/lib/space-context";
 import {
   firstName,
   formatCode,
-  getMe,
-  getSpace,
   newInviteCode,
+  otherName,
   renameSpace,
   type Invite,
   type Member,
   type Space,
 } from "@/lib/spaces";
-
-async function ownSpace(): Promise<Space> {
-  const { space_id } = await getMe();
-  // SpaceGate only lets through a person with a space.
-  if (!space_id) throw new Error("no space");
-  return getSpace(space_id);
-}
+import { day } from "@/lib/when";
 
 // The people in the space, the invite while the second place is free, and the name.
 export function Pair() {
-  const [state, setState] = useState<Space | "loading" | "problem">("loading");
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    ownSpace().then(
-      (space) => {
-        if (!cancelled) setState(space);
-      },
-      (err: unknown) => {
-        if (!cancelled && !isSignedOut(err)) setState("problem");
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt]);
-
-  function reload() {
-    setState("loading");
-    setAttempt((n) => n + 1);
-  }
-
-  if (state === "loading") return <LoadingFeed />;
-  if (state === "problem") return <ServerProblem onRetry={reload} />;
-
-  const other = state.members.find((m) => !m.you);
-  const fallback = other ? t("space.name.both", { name: firstName(other.name) }) : t("space.name.alone");
-  const free = !state.closed && state.members.length < 2;
+  const { space, setSpace, refresh } = useSpace();
+  const other = otherName(space);
+  const fallback = other ? t("space.name.both", { name: other }) : t("space.name.alone");
+  const free = !space.closed && space.members.length < 2;
 
   return (
     <>
       <ul className="mt-2.5">
-        {state.members.map((member, i) => (
-          <PersonRow key={i} member={member} first={i === 0} />
+        {space.members.map((member) => (
+          <PersonRow key={member.slot} member={member} />
         ))}
         {free && (
           <li className="flex items-center gap-3.5 px-5 py-3">
@@ -75,20 +42,20 @@ export function Pair() {
           </li>
         )}
       </ul>
-      {free && <InviteBox spaceId={state.id} invite={state.invite} onChange={setState} onFull={reload} />}
+      {free && <InviteBox spaceId={space.id} invite={space.invite} onChange={setSpace} onFull={refresh} />}
       <div className="mx-5 mt-2.5 border-t border-line">
-        <SpaceName space={state} fallback={fallback} onChange={setState} />
+        <SpaceName space={space} fallback={fallback} onChange={setSpace} />
       </div>
     </>
   );
 }
 
-function PersonRow({ member, first }: { member: Member; first: boolean }) {
+function PersonRow({ member }: { member: Member }) {
   return (
     <li className="flex items-center gap-3.5 px-5 py-3">
       <span
         aria-hidden
-        className={`grid size-11 shrink-0 place-items-center rounded-full border-2 bg-surface font-serif text-[18px] font-medium ${first ? "border-person-first" : "border-person-second"}`}
+        className={`grid size-11 shrink-0 place-items-center rounded-full border-2 bg-surface font-serif text-[18px] font-medium ${member.slot === 1 ? "border-person-first" : "border-person-second"}`}
       >
         {[...member.name.trim()][0]?.toUpperCase()}
       </span>
@@ -98,12 +65,6 @@ function PersonRow({ member, first }: { member: Member; first: boolean }) {
       </div>
     </li>
   );
-}
-
-// "3 November", with the year once it is not this one.
-function day(date: Date): string {
-  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
 }
 
 function since(joinedAt: string): string {

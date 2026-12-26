@@ -1,6 +1,4 @@
-import { PageTitle } from "@/components/page-title";
-import { t } from "@/lib/messages";
-
-export default function Saved() {
-  return <PageTitle>{t("saved.title")}</PageTitle>;
+// The list is in the layout. No link is open here.
+export default function SavedPage() {
+  return null;
 }

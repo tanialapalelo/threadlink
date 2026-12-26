@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function SignInPage({ searchParams }: Props) {
-  const { next, ended } = await searchParams;
+  const { next, ended, deleted } = await searchParams;
   const { googleClientId, siteUrl, testLogin } = signInSettings();
   return (
     <SignIn
@@ -17,6 +17,7 @@ export default async function SignInPage({ searchParams }: Props) {
       testLogin={testLogin}
       next={returnTo(next)}
       signedOut={ended === "1"}
+      deleted={deleted === "1"}
     />
   );
 }

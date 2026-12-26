@@ -28,6 +28,7 @@ Everything is read from the environment when a program starts. `make dev` fills 
 | `GOOGLE_CLIENT_ID` | for Google sign-in | The same as for the API |
 | `SITE_URL` | no | The site with the privacy page and the terms. Without it there are no links to them |
 | `TEST_LOGIN` | never in production | `true` shows the field for test sign-in |
+| `SHORTCUT_URL` | no | The iPhone Shortcut that sends links to ThreadLink. Without it the help page explains copying and pasting |
 | `SHOW_PARTS` | no | `true` shows `/parts`, a page with the shared parts |
 | `API_INTERNAL_URL` | while building | Where `/api` goes when no proxy does it. Default `http://localhost:8080` |
 

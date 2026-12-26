@@ -50,6 +50,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # The landing site with the privacy page and the terms. No links without it.
       SITE_URL: ${SITE_URL:-}
+      SHORTCUT_URL: ${SHORTCUT_URL:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

@@ -2,12 +2,14 @@
 
 import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { t } from "@/lib/messages";
 import { Button } from "./button";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const DRAG_TO_CLOSE_PX = 80;
 const HISTORY_MARK = "threadlinkSheet";
+let opened = 0;
 
 const CloseContext = createContext<() => void>(() => {});
 
@@ -27,6 +29,10 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   const onCloseRef = useRef(onClose);
   const dragStart = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
+  // Which history entry is this sheet's, and whether it can still be closed: a
+  // late answer to something it started must not close the next one.
+  const [mark] = useState(() => ++opened);
+  const open = useRef(false);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -34,9 +40,11 @@ export function Sheet({ title, onClose, children }: SheetProps) {
 
   // Closing goes through history, so the entry added on open is removed and Back means the same thing.
   const close = useCallback(() => {
-    if (window.history.state?.[HISTORY_MARK]) window.history.back();
+    if (!open.current) return;
+    open.current = false;
+    if (window.history.state?.[HISTORY_MARK] === mark) window.history.back();
     else onCloseRef.current();
-  }, []);
+  }, [mark]);
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -49,13 +57,18 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   }, []);
 
   useEffect(() => {
-    if (!window.history.state?.[HISTORY_MARK]) {
-      window.history.pushState({ ...window.history.state, [HISTORY_MARK]: true }, "");
-    }
+    open.current = true;
+    const state = { ...window.history.state, [HISTORY_MARK]: mark };
+    // An entry of a sheet that is gone is used again.
+    if (window.history.state?.[HISTORY_MARK]) window.history.replaceState(state, "");
+    else window.history.pushState(state, "");
     const onPop = () => onCloseRef.current();
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    return () => {
+      open.current = false;
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [mark]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -96,7 +109,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     if (moved > DRAG_TO_CLOSE_PX) close();
   }
 
-  return (
+  // On the page itself: inside something sticky, the tab bar would cover it.
+  return createPortal(
     <CloseContext.Provider value={close}>
       <div data-testid="scrim" onClick={close} className="fixed inset-0 z-20 bg-scrim" />
       <div
@@ -133,7 +147,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
         </div>
         <div ref={content}>{children}</div>
       </div>
-    </CloseContext.Provider>
+    </CloseContext.Provider>,
+    document.body,
   );
 }
 

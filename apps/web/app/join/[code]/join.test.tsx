@@ -162,7 +162,7 @@ test("a person in a two-person space is told so, with a way to their space", asy
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Go to my space" })).toHaveAttribute("href", "/feed");
-  expect(screen.queryByText("How leaving works")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "How leaving works" })).toHaveAttribute("href", "/space/leave");
 });
 
 test("a live invite to your own space goes to the feed", async () => {
@@ -192,7 +192,7 @@ test("signing in while already paired shows whose space it is", async () => {
   restore.mockRestore();
 });
 
-test("a refusal with nobody to name says it did not work, and does not just repeat", async () => {
+test("alone in a space that has links: leaving comes first", async () => {
   fakeApi({
     "GET /invites/K7QF29": invite,
     "GET /me": me("s1"),
@@ -203,5 +203,6 @@ test("a refusal with nobody to name says it did not work, and does not just repe
 
   fireEvent.click(await screen.findByRole("button", { name: "Join" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t work. Try again.");
+  expect(await screen.findByRole("heading", { name: "You already have a space with links in it" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "How leaving works" })).toHaveAttribute("href", "/space/leave");
 });

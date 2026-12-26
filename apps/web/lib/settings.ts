@@ -19,11 +19,15 @@ export function signInSettings(env: NodeJS.ProcessEnv = process.env): SignInSett
 }
 
 function webAddress(value: string | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
+  return parse(value)?.origin ?? null;
+}
+
+function parse(value: string | undefined): URL | null {
+  const url = value ? URL.parse(value) : null;
+  return url && ["https:", "http:"].includes(url.protocol) ? url : null;
+}
+
+/** The iPhone Shortcut for sharing. The help page explains another way without it. */
+export function shortcutUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  return parse(env.SHORTCUT_URL)?.href ?? null;
 }

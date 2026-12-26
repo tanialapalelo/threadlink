@@ -5,7 +5,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LoadingFeed } from "@/components/loading";
 import { ServerProblem } from "@/components/server-problem";
 import { api, isSignedOut } from "@/lib/api";
+import { forgetDevice } from "@/lib/push";
 import { signInAddress } from "@/lib/return-to";
+import { onOtherTabSession } from "@/lib/session-tabs";
 
 // The page the person is on, so sign-in can bring them back to it.
 function currentPage(): string {
@@ -28,6 +30,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       (err: unknown) => {
         if (cancelled) return;
         if (isSignedOut(err)) {
+          void forgetDevice();
           router.replace(signInAddress(currentPage()));
         } else {
           // The API is down or unreachable: that says nothing about the session.
@@ -40,7 +43,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     };
   }, [attempt, router]);
 
-  useEffect(() => api.onSignedOut(() => router.replace(signInAddress(currentPage(), { ended: true }))), [router]);
+  useEffect(
+    () =>
+      api.onSignedOut(() => {
+        void forgetDevice();
+        router.replace(signInAddress(currentPage(), { ended: true }));
+      }),
+    [router],
+  );
+  useEffect(() => onOtherTabSession(() => window.location.reload()), []);
 
   if (state === "ready") return children;
   if (state === "problem") {
