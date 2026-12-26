@@ -79,6 +79,8 @@ jobs:
           VERSION: ${{ github.sha }}
       - name: The API answers through the web app
         run: curl --fail --silent --show-error http://localhost:3000/api/health
+      - name: Pages have the content security policy
+        run: curl --fail --silent --show-error --head http://localhost:3000/signin | grep -i "^content-security-policy:.*nonce-"
       - name: Logs
         if: failure()
         run: docker compose logs
