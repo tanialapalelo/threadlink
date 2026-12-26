@@ -34,11 +34,22 @@ func (r repository) get(ctx context.Context, address string, maxAge time.Duratio
 	return f, true, nil
 }
 
-// put keeps a preview, and drops the ones that are too old.
-func (r repository) put(ctx context.Context, address string, f Found, maxAge time.Duration) error {
+func (r repository) personExists(ctx context.Context, userID string) (exists bool, err error) {
+	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("look for person: %w", err)
+	}
+	return exists, nil
+}
+
+func (r repository) dropOld(ctx context.Context, maxAge time.Duration) error {
 	if _, err := r.db.ExecContext(ctx, `DELETE FROM link_previews WHERE fetched_at <= $1`, time.Now().Add(-maxAge)); err != nil {
 		return fmt.Errorf("drop old previews: %w", err)
 	}
+	return nil
+}
+
+// put keeps a preview.
+func (r repository) put(ctx context.Context, address string, f Found) error {
 	_, err := r.db.ExecContext(ctx,
 		`INSERT INTO link_previews (url_hash, title, thumbnail_url, type) VALUES ($1, $2, $3, $4)
 		 ON CONFLICT (url_hash) DO UPDATE

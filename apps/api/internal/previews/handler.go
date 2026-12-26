@@ -41,6 +41,15 @@ func Routes(svc *Service, requireUser, perPerson func(http.Handler) http.Handler
 				writeBadURL(w)
 				return
 			}
+			// The access token outlives a deleted account for a few minutes.
+			if exists, err := (repository{svc.db}).personExists(r.Context(), auth.UserID(r.Context())); err != nil {
+				log.Error("find preview failed", "error", err)
+				server.WriteError(w, http.StatusInternalServerError, "internal", "Something went wrong on our side.")
+				return
+			} else if !exists {
+				server.WriteError(w, http.StatusUnauthorized, "signed_out", "Please sign in.")
+				return
+			}
 			p, err := svc.Find(r.Context(), u)
 			switch {
 			case errors.Is(err, ErrNoAnswer):

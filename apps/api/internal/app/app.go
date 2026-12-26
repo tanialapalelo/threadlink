@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"log/slog"
 	"net/http"
@@ -41,6 +42,8 @@ type Outside struct {
 type App struct {
 	Handler http.Handler
 	Jobs    *jobs.Runner
+	// Clean drops what is kept only for a while, until its context ends.
+	Clean func(context.Context)
 }
 
 // New builds the API on conn, which has every migration.
@@ -57,6 +60,7 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 	inside, always := links.Routes(linkService, perPerson, log)
 
 	return App{
+		Clean: func(ctx context.Context) { previewService.KeepClean(ctx, log) },
 		Handler: server.New(server.Deps{
 			DB: conn, Version: version, Log: log,
 			Auth: limit.New(sessionsPerMinute, time.Minute).By(limit.Address(cfg.TrustProxy))(

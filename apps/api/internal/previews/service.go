@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/url"
 	"time"
 
@@ -65,7 +66,7 @@ func (s *Service) Find(ctx context.Context, u *url.URL) (Preview, error) {
 		return p, ErrNoAnswer
 	}
 	// Not with fetchCtx, which a slow site may have used up.
-	return describe(u, f), repository{s.db}.put(ctx, u.String(), f, keepFor)
+	return describe(u, f), repository{s.db}.put(ctx, u.String(), f)
 }
 
 func describe(u *url.URL, f Found) Preview {
@@ -74,4 +75,19 @@ func describe(u *url.URL, f Found) Preview {
 		kind = f.Type
 	}
 	return Preview{URL: u.String(), Title: f.Title, ThumbnailURL: f.ThumbnailURL, Domain: Domain(u), Type: kind}
+}
+
+// KeepClean drops previews that are too old, now and every hour, until ctx
+// ends. What people looked up is not kept longer than promised.
+func (s *Service) KeepClean(ctx context.Context, log *slog.Logger) {
+	for {
+		if err := (repository{s.db}).dropOld(ctx, keepFor); err != nil && ctx.Err() == nil {
+			log.Error("clean up previews failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
 }

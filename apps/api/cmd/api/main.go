@@ -127,6 +127,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		defer close(jobsDone)
 		api.Jobs.Run(jobsCtx)
 	}()
+	go api.Clean(jobsCtx)
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

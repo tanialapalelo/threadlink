@@ -53,7 +53,11 @@ const linkColumns = `l.id, l.url, l.title, l.thumbnail_url, l.domain, l.type, l.
 
 func (r repository) changedAt(ctx context.Context, spaceID string) (time.Time, error) {
 	var at time.Time
-	if err := r.db.QueryRowContext(ctx, `SELECT changed_at FROM spaces WHERE id = $1`, spaceID).Scan(&at); err != nil {
+	err := r.db.QueryRowContext(ctx, `SELECT changed_at FROM spaces WHERE id = $1`, spaceID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound // the last person left just now
+	}
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read when the space changed: %w", err)
 	}
 	return at, nil
