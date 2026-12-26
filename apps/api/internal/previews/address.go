@@ -30,9 +30,13 @@ func ParseURL(raw string) (*url.URL, error) {
 		return nil, ErrBadURL
 	}
 	if !strings.Contains(u.Host, "[") { // not an IPv6 address
-		host, err := idna.Lookup.ToASCII(u.Hostname())
-		if err != nil {
-			return nil, ErrBadURL
+		host := strings.ToLower(u.Hostname())
+		// Browsers open names such as my_site.example.com, which the strict
+		// rules for other alphabets refuse.
+		if strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-_") != "" {
+			if host, err = idna.Lookup.ToASCII(host); err != nil {
+				return nil, ErrBadURL
+			}
 		}
 		if port := u.Port(); port != "" {
 			host += ":" + port
