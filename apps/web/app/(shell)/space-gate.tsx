@@ -1,46 +1,47 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoadingFeed } from "@/components/loading";
 import { ServerProblem } from "@/components/server-problem";
 import { isSignedOut } from "@/lib/api";
-import { getMe } from "@/lib/spaces";
+import { SpaceProvider } from "@/lib/space-context";
+import { getMe, getSpace, type Person, type Space } from "@/lib/spaces";
 
 // Shows the pages of a space only to a person who has one; anyone else starts
 // with the first-run steps. Goes inside SessionGate, which handles sign-in.
 export function SpaceGate({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [state, setState] = useState<"loading" | "ready" | "problem">("loading");
+  const [state, setState] = useState<"loading" | "problem" | { me: Person; space: Space }>("loading");
   const [attempt, setAttempt] = useState(0);
+
+  const reload = useCallback(() => {
+    setState("loading");
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    getMe().then(
-      (me) => {
-        if (cancelled) return;
-        if (me.space_id) setState("ready");
-        else router.replace("/welcome");
-      },
-      (err: unknown) => {
-        if (!cancelled && !isSignedOut(err)) setState("problem");
-      },
-    );
+    async function load() {
+      const me = await getMe();
+      const space = me.space_id ? await getSpace(me.space_id) : null;
+      if (cancelled) return;
+      if (space) setState({ me, space });
+      else router.replace("/welcome");
+    }
+    load().catch((err: unknown) => {
+      if (!cancelled && !isSignedOut(err)) setState("problem");
+    });
     return () => {
       cancelled = true;
     };
   }, [attempt, router]);
 
-  if (state === "ready") return children;
-  if (state === "problem") {
-    return (
-      <ServerProblem
-        onRetry={() => {
-          setState("loading");
-          setAttempt((n) => n + 1);
-        }}
-      />
-    );
-  }
-  return <LoadingFeed />;
+  if (state === "problem") return <ServerProblem onRetry={reload} />;
+  if (state === "loading") return <LoadingFeed />;
+  return (
+    <SpaceProvider key={attempt} me={state.me} initial={state.space} onGone={reload}>
+      {children}
+    </SpaceProvider>
+  );
 }

@@ -1,6 +1,4 @@
-import { PageTitle } from "@/components/page-title";
-import { t } from "@/lib/messages";
-
-export default function Feed() {
-  return <PageTitle>{t("feed.title")}</PageTitle>;
+// The list is in the layout. No link is open here.
+export default function FeedPage() {
+  return null;
 }

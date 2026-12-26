@@ -1,80 +1,98 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import Feed from "./feed/page";
-import Saved from "./saved/page";
-import Space from "./space/page";
+import { keepUnsent, readUnsent, unsentKey } from "@/lib/unsent";
+import { fakeApi, json, spaceApi, together } from "@/test-helpers";
 import ShellLayout from "./layout";
+import Space from "./space/page";
 
-const replace = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ usePathname: () => "/feed", useRouter: () => ({ replace }) }));
+const nav = vi.hoisted(() => ({ router: { replace: vi.fn(), back: vi.fn() }, path: "/space" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => nav.path,
+  useRouter: () => nav.router,
+  useSearchParams: () => new URLSearchParams(),
+}));
+const { replace } = nav.router;
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-  fetchMock = vi.fn(async (url: string) => {
-    if (url === "/api/auth/refresh") return json(200, { access_token: "access" });
-    if (url === "/api/auth/logout") return new Response(null, { status: 204 });
-    if (url === "/api/me") return json(200, { name: "Maya", space_id: "s1" });
-    if (url === "/api/spaces/s1") return json(200, { id: "s1", name: null, closed: false, members: [], invite: null });
-    return json(200, {});
-  });
-  vi.stubGlobal("fetch", fetchMock);
+  nav.path = "/space";
+  localStorage.clear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   replace.mockReset();
 });
 
-test.each([
-  ["Feed", Feed],
-  ["Saved", Saved],
-  ["Pair", Space],
-])("the %s page has its title", (title, Page) => {
-  render(<Page />);
-  expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
-});
+const loggedOut = { "POST /auth/logout": () => new Response(null, { status: 204 }) };
 
-test("the shell has navigation, the page once signed in, and an empty detail pane", async () => {
+async function renderPairPage() {
+  render(
+    <ShellLayout>
+      <Space />
+    </ShellLayout>,
+  );
+  return screen.findByRole("button", { name: "Log out" });
+}
+
+test("the shell has navigation and the page once signed in", async () => {
+  spaceApi(together);
+  nav.path = "/feed/l1";
   render(
     <ShellLayout>
       <p>page</p>
     </ShellLayout>,
   );
-  expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   expect(await screen.findByText("page")).toBeInTheDocument();
   expect(screen.getByRole("main")).toHaveTextContent("page");
-  expect(screen.getByRole("complementary", { name: "Details" })).toBeEmptyDOMElement();
+  // An open link is still part of the feed.
+  expect(screen.getByRole("link", { name: "Feed" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Saved" })).not.toHaveAttribute("aria-current");
 });
 
 test("Log out on the Pair page ends the session on the server and goes to sign-in", async () => {
-  render(<Space />);
-
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  const api = spaceApi(together, loggedOut);
+  fireEvent.click(await renderPairPage());
 
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin"));
-  const [, init] = fetchMock.mock.calls.find(([url]) => url === "/api/auth/logout") as [string, RequestInit];
-  expect(init.method).toBe("POST");
-  expect(new Headers(init.headers).get("X-ThreadLink-Client")).toBe("web");
+  const [, init] = api.calls("POST /auth/logout")[0];
+  expect(new Headers(init?.headers).get("X-ThreadLink-Client")).toBe("web");
 });
 
 test("a failed log out says so and stays", async () => {
-  fetchMock.mockResolvedValue(json(500, {}));
-  render(<Space />);
+  spaceApi(together, { "POST /auth/logout": () => json(500, {}) });
+  fireEvent.click(await renderPairPage());
 
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-
-  expect(await screen.findByRole("alert")).toHaveTextContent("Logging out didn’t work. Try again.");
+  expect(await screen.findByText("Logging out didn’t work. Try again.")).toHaveAttribute("role", "alert");
   expect(screen.getByRole("button", { name: "Log out" })).toBeEnabled();
   expect(replace).not.toHaveBeenCalled();
 });
 
+test("Log out asks first when links are not sent, and then deletes them", async () => {
+  const key = unsentKey("u1", "s1");
+  keepUnsent(key, { id: "n1", url: "https://example.com", note: "", tags: [] });
+  const api = spaceApi(together, loggedOut);
+  fireEvent.click(await renderPairPage());
+
+  const dialog = await screen.findByRole("dialog", { name: "Log out and delete what isn’t sent?" });
+  expect(dialog).toHaveTextContent("1 link is only on this device.");
+  expect(api.calls("POST /auth/logout")).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Stay logged in" })).toHaveFocus();
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Log out" }).at(-1)!);
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin"));
+  expect(readUnsent(key)).toEqual([]);
+});
+
+test("the Pair page leads to leaving and deleting, and a closed space hides the rest", async () => {
+  spaceApi({ ...together, closed: true, members: [together.members[0]], left: { name: "Ardi", at: "2026-12-20T12:00:00" } });
+  await renderPairPage();
+
+  expect(screen.getByRole("link", { name: "Leave this space" })).toHaveAttribute("href", "/space/leave");
+  expect(screen.getByRole("link", { name: "Delete my account" })).toHaveAttribute("href", "/space/delete-account");
+  expect(screen.queryByRole("link", { name: "Share from your phone" })).not.toBeInTheDocument();
+});
+
 test("the shell sends a person without a space to /welcome", async () => {
-  fetchMock.mockImplementation(async (url: string) =>
-    url === "/api/auth/refresh" ? json(200, { access_token: "access" }) : json(200, { name: "Maya", space_id: null }),
-  );
+  fakeApi({ "GET /me": () => json(200, { id: "u1", name: "Maya", space_id: null }) });
   render(
     <ShellLayout>
       <p>page</p>

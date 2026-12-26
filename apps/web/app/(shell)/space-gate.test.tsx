@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { fakeApi, json } from "@/test-helpers";
+import { fakeApi, json, spaceApi, together } from "@/test-helpers";
 import { SpaceGate } from "./space-gate";
 
 // One router for every render, as in Next.js.
@@ -22,7 +22,7 @@ function renderGate() {
 }
 
 test("shows the page to a person with a space", async () => {
-  fakeApi({ "GET /me": () => json(200, { name: "Maya", space_id: "s1" }) });
+  spaceApi(together);
   renderGate();
 
   expect(await screen.findByText("space page")).toBeInTheDocument();
@@ -38,13 +38,13 @@ test("sends a person without a space to /welcome", async () => {
 });
 
 test("a server error shows Try again, and trying again works", async () => {
-  const api = fakeApi({ "GET /me": () => json(500, {}) });
+  const api = spaceApi(together, { "GET /me": () => json(500, {}) });
   renderGate();
 
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(replace).not.toHaveBeenCalled();
 
-  api.routes["GET /me"] = () => json(200, { name: "Maya", space_id: "s1" });
+  api.routes["GET /me"] = () => json(200, { id: "u1", name: "Maya", space_id: "s1" });
   fireEvent.click(retry);
   expect(await screen.findByText("space page")).toBeInTheDocument();
 });

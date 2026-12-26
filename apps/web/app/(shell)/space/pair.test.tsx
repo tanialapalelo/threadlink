@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { fakeApi, json } from "@/test-helpers";
+import type { Space } from "@/lib/spaces";
+import { ardi, json, maya, spaceApi, together } from "@/test-helpers";
+import { SpaceGate } from "../space-gate";
 import { Pair } from "./pair";
+
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -12,30 +17,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const you = { name: "Maya Putri", you: true, joined_at: "2026-11-03T12:00:00" };
-const ardi = { name: "Ardi Wijaya", you: false, joined_at: "2026-11-04T12:00:00" };
 const code = { code: "K7QF29", expires_at: "2026-12-30T12:00:00" };
-
-type Space = {
-  id: string;
-  name: string | null;
-  closed: boolean;
-  members: (typeof you)[];
-  invite: typeof code | null;
-};
-const alone: Space = { id: "s1", name: null, closed: false, members: [you], invite: code };
-const together: Space = { ...alone, members: [you, ardi], invite: null };
-
-function withSpace(space: Space) {
-  return fakeApi({
-    "GET /me": () => json(200, { name: "Maya Putri", space_id: "s1" }),
-    "GET /spaces/s1": () => json(200, space),
-  });
-}
+const alone: Space = { ...together, members: [maya], invite: code };
 
 async function renderPair(space: Space) {
-  const api = withSpace(space);
-  render(<Pair />);
+  const api = spaceApi(space);
+  render(
+    <SpaceGate>
+      <Pair />
+    </SpaceGate>,
+  );
   await screen.findByText("Space name");
   return api;
 }
@@ -54,7 +45,7 @@ test("shows both people with their initial, colour and join date", async () => {
 });
 
 test("joining today says so", async () => {
-  await renderPair({ ...alone, members: [{ ...you, joined_at: "2026-12-23T08:00:00" }] });
+  await renderPair({ ...alone, members: [{ ...maya, joined_at: "2026-12-23T08:00:00" }] });
 
   expect(screen.getByText("Since today")).toBeInTheDocument();
 });
@@ -157,23 +148,18 @@ test("a failed rename keeps the text and says so", async () => {
 });
 
 test("a closed space cannot be renamed or invited to", async () => {
-  await renderPair({ ...alone, closed: true, invite: null });
+  await renderPair({ ...alone, closed: true, invite: null, left: { name: "Ardi Wijaya", at: "2026-12-20T12:00:00" } });
 
   expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Make a new code" })).not.toBeInTheDocument();
   expect(screen.queryByText("Nobody here yet")).not.toBeInTheDocument();
 });
 
-test("a server error shows Try again", async () => {
-  const api = withSpace(together);
-  api.routes["GET /spaces/s1"] = () => json(500, {});
-  render(<Pair />);
+test("the colour belongs to the place, not to who is looking", async () => {
+  await renderPair({ ...together, members: [{ ...maya, slot: 2 }, { ...ardi, slot: 1 }] });
 
-  const retry = await screen.findByRole("button", { name: "Try again" });
-  api.routes["GET /spaces/s1"] = () => json(200, together);
-  fireEvent.click(retry);
-
-  expect(await screen.findByText("Ardi")).toBeInTheDocument();
+  expect(screen.getByText("M")).toHaveClass("border-person-second");
+  expect(screen.getByText("A")).toHaveClass("border-person-first");
 });
 
 test("when copying fails, the link is there to select", async () => {

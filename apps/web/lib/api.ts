@@ -112,15 +112,29 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
    * Throws an ApiError whose `kind` says what went wrong.
    */
   async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+    return readJSON(await respond(path, init));
+  }
+
+  /**
+   * Reads `path` only if it changed since the answer that had `etag`. Returns
+   * null when it did not.
+   */
+  async function requestIfChanged(path: string, etag: string | null): Promise<{ body: unknown; etag: string | null } | null> {
+    const res = await respond(path, etag ? { headers: { "If-None-Match": etag } } : {});
+    if (res.status === 304) return null;
+    return { body: await readJSON(res), etag: res.headers.get("ETag") };
+  }
+
+  async function respond(path: string, init: RequestInit): Promise<Response> {
     try {
-      return await requestOnce(path, init);
+      return await respondOnce(path, init);
     } catch (err) {
       if (isSignedOut(err)) signedOutListeners.forEach((listener) => listener());
       throw err;
     }
   }
 
-  async function requestOnce(path: string, init: RequestInit): Promise<unknown> {
+  async function respondOnce(path: string, init: RequestInit): Promise<Response> {
     const used = accessToken;
     let res = await send(path, authorized(init, used));
     if (res.status === 401) {
@@ -132,8 +146,8 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
         throw new ApiError("signed_out", 401);
       }
     }
-    if (!res.ok) throw await failure(res);
-    return readJSON(res);
+    if (!res.ok && res.status !== 304) throw await failure(res);
+    return res;
   }
 
   /**
@@ -152,6 +166,11 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
     accessToken = null;
   }
 
+  /** Forgets the session in this tab, after the account it belonged to is gone. */
+  function forget(): void {
+    accessToken = null;
+  }
+
   /**
    * Calls `listener` when a request finds that the session has ended while the
    * app was open. Returns a function that stops the calls.
@@ -165,8 +184,10 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
 
   return {
     request,
+    requestIfChanged,
     restoreSession,
     logout,
+    forget,
     onSignedOut,
     signInWithGoogle: (idToken: string) => startSession("/auth/google", { id_token: idToken }),
     testSignIn: (name: string) => startSession("/auth/test-login", { name }),

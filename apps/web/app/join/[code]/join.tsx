@@ -10,7 +10,7 @@ import { SignInButtons } from "@/components/sign-in-buttons";
 import { TextField } from "@/components/text-field";
 import { api, ApiError, isSignedOut } from "@/lib/api";
 import { t } from "@/lib/messages";
-import { acceptInvite, firstName, getMe, getSpace, isCode, lookUpInvite, type InvitePreview } from "@/lib/spaces";
+import { acceptInvite, otherName, getMe, getSpace, isCode, lookUpInvite, type InvitePreview } from "@/lib/spaces";
 
 type State =
   | { at: "loading" }
@@ -18,7 +18,8 @@ type State =
   | { at: "invalid" }
   | { at: "wait" }
   | { at: "invite"; preview: InvitePreview; signedIn: boolean }
-  | { at: "taken"; inviter: string; other: string };
+  /** `other` is null when they are alone in a space that has links. */
+  | { at: "taken"; inviter: string; other: string | null };
 
 type Props = {
   code: string;
@@ -60,8 +61,8 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
     if (!(await isSignedIn())) return { at: "invite", preview, signedIn: false };
     const space = await ownSpace();
     if (space?.invite?.code === code) return "feed";
-    const other = space?.members.find((m) => !m.you);
-    if (other) return { at: "taken", inviter: preview.inviter_name, other: firstName(other.name) };
+    const other = space && otherName(space);
+    if (other) return { at: "taken", inviter: preview.inviter_name, other };
     return { at: "invite", preview, signedIn: true };
   }, [code]);
 
@@ -99,11 +100,8 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
       if (err instanceof ApiError && err.code === "invalid_invite") setState({ at: "invalid" });
       else if (err instanceof ApiError && err.status === 429) setState({ at: "wait" });
       else if (err instanceof ApiError && err.code === "already_in_space") {
-        // Read the page again: it shows whose space the person is in. With
-        // nobody to name (a closed space), the sentence says it did not work.
-        setFailed(true);
-        setState({ at: "loading" });
-        setAttempt((n) => n + 1);
+        const space = await ownSpace().catch(() => null);
+        setState({ at: "taken", inviter: preview.inviter_name, other: space && otherName(space) });
       } else setFailed(true);
     }
     joining.current = false;
@@ -126,17 +124,29 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
   if (state.at === "taken") {
     return (
       <Page
-        title={t("join.taken.title", { name: state.other })}
+        title={state.other ? t("join.taken.title", { name: state.other }) : t("join.links.title")}
         bottom={
-          <Link
-            href="/feed"
-            className="inline-flex min-h-11 items-center justify-center rounded-input bg-ink px-4 font-medium text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {t("join.taken.go")}
-          </Link>
+          <>
+            <Link
+              href="/feed"
+              className="inline-flex min-h-11 items-center justify-center rounded-input bg-ink px-4 font-medium text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {t("join.taken.go")}
+            </Link>
+            <Link
+              href="/space/leave"
+              className="inline-flex min-h-11 items-center justify-center rounded-input border border-line px-4 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {t("join.taken.how")}
+            </Link>
+          </>
         }
       >
-        <p className="mt-2.5 text-muted">{t("join.taken.body", { name: state.other, inviter: state.inviter })}</p>
+        <p className="mt-2.5 text-muted">
+          {state.other
+            ? t("join.taken.body", { name: state.other, inviter: state.inviter })
+            : t("join.links.body", { inviter: state.inviter })}
+        </p>
       </Page>
     );
   }

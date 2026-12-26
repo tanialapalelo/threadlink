@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { loadGoogleIdentity } from "@/lib/google";
 import { t, type MessageKey } from "@/lib/messages";
 import { Button } from "./button";
@@ -38,7 +38,8 @@ export function SignInButtons({ googleClientId, testLogin, onSignedIn }: Props) 
             setProblem(null);
             api.signInWithGoogle(credential).then(
               () => signedIn.current(),
-              () => setProblem("signin.failed"),
+              (err: unknown) =>
+                setProblem(err instanceof ApiError && err.code === "not_invited" ? "signin.not-invited" : "signin.failed"),
             );
           },
         });
