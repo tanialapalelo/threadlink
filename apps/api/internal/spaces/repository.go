@@ -230,6 +230,9 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 			 LEFT JOIN space_members m ON m.space_id = s.id AND m.left_at IS NOT NULL
 			 LEFT JOIN users u ON u.id = m.user_id
 			 WHERE s.id = $1 LIMIT 1`, spaceID).Scan(&left.Name, &left.At)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Space{}, ErrNotFound // the last person left just now
+		}
 		if err != nil {
 			return Space{}, fmt.Errorf("read who left: %w", err)
 		}

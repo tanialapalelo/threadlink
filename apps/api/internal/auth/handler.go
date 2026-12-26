@@ -71,6 +71,8 @@ func (h *handler) google(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrGoogleOff):
 		server.WriteError(w, http.StatusServiceUnavailable, "google_sign_in_off", "Google sign-in is not set up on this server.")
+	case errors.Is(err, ErrNotInvited):
+		server.WriteError(w, http.StatusForbidden, "not_invited", "ThreadLink is only open to invited testers for now.")
 	case errors.Is(err, ErrInvalidGoogleToken):
 		h.log.Info("google sign-in refused", "error", err)
 		server.WriteError(w, http.StatusUnauthorized, "invalid_google_token", "Google could not confirm who you are. Please try again.")

@@ -268,3 +268,32 @@ func TestALoneSpaceWithLinksIsNotReplaced(t *testing.T) {
 	a.Want(a.Call("POST", "/invites/"+other.Invite.Code+"/accept", alya, ""), 409, "already_in_space")
 	a.Want(a.Call("GET", "/spaces/"+own+"/links/"+apitest.ID(1), alya, ""), 200, "")
 }
+
+func TestWhoIsTold(t *testing.T) {
+	p := newPair(t)
+	told := func(want string) {
+		t.Helper()
+		var got string
+		if err := p.DB.QueryRow(`SELECT COALESCE(string_agg(payload->>'about', ',' ORDER BY run_at, id), '') FROM jobs WHERE kind = 'notify'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		p.DoJobs()
+	}
+	// The message has the title in it, so it waits for the preview.
+	p.Send(p.alya, p.space, 1, pixar, "start at 4:30")
+	told("")
+	p.Send(p.alya, p.space, 2, pixar, "")
+	told("link")
+
+	note := func(token, text string) {
+		p.Want(p.Call("PUT", p.path("/"+apitest.ID(1)+"/note"), token, fmt.Sprintf(`{"text":%q}`, text)), 200, "")
+	}
+	note(p.budi, "love this")
+	told("note")
+	note(p.budi, "love this!")
+	note(p.alya, "start at 4:35")
+	told("") // corrections are no news
+}

@@ -104,6 +104,7 @@ func TestDeletingAnAccount(t *testing.T) {
 	a.Want(a.Call("GET", "/me", alya, ""), 401, "signed_out")
 	a.Want(a.Call("POST", "/spaces", alya, `{}`), 401, "signed_out")
 	a.Want(a.Call("DELETE", "/me", alya, ""), 401, "signed_out")
+	a.Want(a.Call("POST", "/link-previews", alya, `{"url":"https://example.com"}`), 401, "signed_out")
 	var sessions int
 	if err := a.DB.QueryRow(`SELECT count(*) FROM refresh_tokens t LEFT JOIN users u ON u.id = t.user_id WHERE u.name IS DISTINCT FROM 'Budi' AND u.name IS DISTINCT FROM 'Citra'`).Scan(&sessions); err != nil || sessions != 0 {
 		t.Fatalf("%d sessions are left, %v", sessions, err)

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"threadlink/api/internal/auth"
 	"threadlink/api/internal/server"
@@ -208,10 +209,18 @@ func TestRoute(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := server.New(server.Deps{DB: conn, Log: log, Routes: Routes(NewService(conn, fetcher), auth.RequireUser(key), PerPerson(), log)})
+	people := map[string]string{}
+	for _, name := range []string{"maya", "ardi", "dewi"} {
+		var id string
+		if err := conn.QueryRow(`INSERT INTO users (test_name, email, name) VALUES ($1, '', $1) RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		people[name] = id
+	}
 	call := func(person, body string) (int, Preview, string) {
 		req := httptest.NewRequest("POST", "/link-previews", strings.NewReader(body))
 		if person != "" {
-			token, err := auth.IssueAccessToken(person, key, auth.AccessTokenTTL)
+			token, err := auth.IssueAccessToken(people[person], key, auth.AccessTokenTTL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -270,10 +279,41 @@ func TestRoute(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if status, p, body := call("dewi", link); status != 200 || p.Domain != "site.example" {
+	if status, _, body := call("dewi", link); status != 500 {
 		t.Fatalf("without a database: %d %s", status, body)
 	}
 	if !strings.Contains(logs.String(), `"level":"ERROR"`) {
 		t.Fatalf("not logged as an error: %s", logs.String())
+	}
+}
+
+func TestOldPreviewsAreDropped(t *testing.T) {
+	conn := testdb.New(t)
+	for i, age := range []string{"25 hours", "23 hours"} {
+		if _, err := conn.Exec(`INSERT INTO link_previews (url_hash, title, thumbnail_url, type, fetched_at)
+			VALUES ($1, '', '', 'link', now() - $2::interval)`, []byte{byte(i)}, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		NewService(conn, NewFixtures()).KeepClean(ctx, slog.New(slog.DiscardHandler))
+	}()
+	left := 2
+	for range 100 {
+		if err := conn.QueryRow(`SELECT count(*) FROM link_previews`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if left != 1 {
+		t.Fatalf("%d left, want only the young one", left)
 	}
 }

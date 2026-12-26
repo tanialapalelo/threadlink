@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"threadlink/api/internal/jobs"
+	"threadlink/api/internal/notifications"
 	"threadlink/api/internal/previews"
 	"threadlink/api/internal/spaces"
 )
@@ -245,7 +246,7 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 			return err
 		}
 		if note != "" {
-			if err := r.putNote(ctx, n.ID, userID, note); err != nil {
+			if _, err := r.putNote(ctx, n.ID, userID, note); err != nil {
 				return err
 			}
 		}
@@ -254,10 +255,14 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 				return err
 			}
 		}
-		if !complete {
-			if err := jobs.Add(ctx, r.db, PreviewJob, previewJob{spaceID, n.ID}); err != nil {
-				return err
-			}
+		// The notification has the title in it, so it waits for the preview.
+		if complete {
+			err = tell(ctx, r, notifications.NewLink, spaceID, n.ID, userID)
+		} else {
+			err = jobs.Add(ctx, r.db, PreviewJob, previewJob{spaceID, n.ID, userID})
+		}
+		if err != nil {
+			return err
 		}
 		link, err = r.get(ctx, spaceID, userID, n.ID)
 		return err
@@ -310,7 +315,11 @@ func (s *Service) changeNote(ctx context.Context, spaceID, userID, linkID, text 
 		if text == "" {
 			return r.deleteNote(ctx, linkID, userID)
 		}
-		return r.putNote(ctx, linkID, userID, text)
+		first, err := r.putNote(ctx, linkID, userID, text)
+		if err != nil || !first {
+			return err // correcting a note is no news
+		}
+		return tell(ctx, r, notifications.NewNote, spaceID, linkID, userID)
 	})
 }
 
@@ -337,6 +346,12 @@ func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, to
 type previewJob struct {
 	SpaceID string `json:"space_id"`
 	LinkID  string `json:"link_id"`
+	// SenderID is who sent it: the other person hears about it afterwards.
+	SenderID string `json:"sender_id"`
+}
+
+func tell(ctx context.Context, r repository, about notifications.About, spaceID, linkID, actorID string) error {
+	return notifications.Tell(ctx, r.db, notifications.Event{About: about, SpaceID: spaceID, LinkID: linkID, ActorID: actorID})
 }
 
 // FillPreview is the job that finishes a link sent before its preview was
@@ -367,7 +382,10 @@ func (s *Service) FillPreview(ctx context.Context, payload json.RawMessage, last
 		} else if err != nil {
 			return err
 		}
-		return r.setPreview(ctx, job.LinkID, preview)
+		if err := r.setPreview(ctx, job.LinkID, preview); err != nil {
+			return err
+		}
+		return tell(ctx, r, notifications.NewLink, job.SpaceID, job.LinkID, job.SenderID)
 	})
 }
 
