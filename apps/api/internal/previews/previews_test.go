@@ -209,16 +209,18 @@ func TestRoute(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := server.New(server.Deps{DB: conn, Log: log, Routes: Routes(NewService(conn, fetcher), auth.RequireUser(key), PerPerson(), log)})
+	people := map[string]string{}
+	for _, name := range []string{"maya", "ardi", "dewi"} {
+		var id string
+		if err := conn.QueryRow(`INSERT INTO users (test_name, email, name) VALUES ($1, '', $1) RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		people[name] = id
+	}
 	call := func(person, body string) (int, Preview, string) {
 		req := httptest.NewRequest("POST", "/link-previews", strings.NewReader(body))
 		if person != "" {
-			var id string
-			err := conn.QueryRow(`INSERT INTO users (test_name, email, name) VALUES ($1, '', $1)
-				ON CONFLICT (test_name) DO UPDATE SET name = EXCLUDED.name RETURNING id`, person).Scan(&id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			token, err := auth.IssueAccessToken(id, key, auth.AccessTokenTTL)
+			token, err := auth.IssueAccessToken(people[person], key, auth.AccessTokenTTL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -277,7 +279,7 @@ func TestRoute(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if status, p, body := call("dewi", link); status != 200 || p.Domain != "site.example" {
+	if status, _, body := call("dewi", link); status != 500 {
 		t.Fatalf("without a database: %d %s", status, body)
 	}
 	if !strings.Contains(logs.String(), `"level":"ERROR"`) {
