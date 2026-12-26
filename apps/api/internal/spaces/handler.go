@@ -7,14 +7,19 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"threadlink/api/internal/auth"
+	"threadlink/api/internal/limit"
 	"threadlink/api/internal/server"
 )
 
-const maxBodyBytes = 4 << 10
+const (
+	maxBodyBytes     = 4 << 10
+	lookupsPerMinute = 10
+)
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
@@ -33,15 +38,15 @@ type handler struct {
 // a valid access token.
 func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options, log *slog.Logger) func(chi.Router) {
 	h := &handler{svc: svc, log: log}
-	limit := (&limiter{}).middleware(o.TrustProxy)
+	lookups := limit.New(lookupsPerMinute, time.Minute).By(limit.Address(o.TrustProxy))
 	return func(r chi.Router) {
 		// Open to anyone who has a code, so it is limited.
-		r.With(limit).Get("/invites/{code}", h.look)
+		r.With(lookups).Get("/invites/{code}", h.look)
 
 		r.Group(func(r chi.Router) {
 			r.Use(requireUser)
 			r.Get("/me", h.me)
-			r.With(limit).Post("/invites/{code}/accept", h.accept)
+			r.With(lookups).Post("/invites/{code}/accept", h.accept)
 			r.Post("/spaces", h.create)
 
 			// Every route that touches a space goes in here.

@@ -6,6 +6,8 @@ services:
       APP_ENV: test
       # QA cannot use Google: it signs in through POST /auth/test-login.
       TEST_LOGIN: "true"
+      # QA never calls other sites: previews come from a fixed list.
+      PREVIEW_MODE: fixtures
   web:
     environment:
       # Turns on /parts, the page that shows the shared parts. It is a 404 without this.

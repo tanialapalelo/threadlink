@@ -17,9 +17,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"threadlink/api/internal/auth"
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/db"
+	"threadlink/api/internal/previews"
+	"threadlink/api/internal/safehttp"
 	"threadlink/api/internal/server"
 	"threadlink/api/internal/spaces"
 )
@@ -74,13 +78,22 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	authService := auth.NewService(auth.NewRepository(conn), []byte(cfg.JWTSigningKey), google)
 
+	requireUser := auth.RequireUser([]byte(cfg.JWTSigningKey))
+
+	fetcher := previews.NewWebFetcher(safehttp.NewClient())
+	if cfg.PreviewFixtures {
+		fetcher = previews.NewFixtures()
+	}
+
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: server.New(server.Deps{
 			DB: conn, Version: version, Log: log,
 			Auth: auth.NewHandler(authService, cfg.TestLogin, log),
-			Routes: spaces.Routes(spaces.NewService(conn), auth.RequireUser([]byte(cfg.JWTSigningKey)),
-				spaces.Options{TrustProxy: cfg.TrustProxy}, log),
+			Routes: func(r chi.Router) {
+				spaces.Routes(spaces.NewService(conn), requireUser, spaces.Options{TrustProxy: cfg.TrustProxy}, log)(r)
+				previews.Routes(previews.NewService(conn, fetcher), requireUser, log)(r)
+			},
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
