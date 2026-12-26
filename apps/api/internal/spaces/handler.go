@@ -53,6 +53,7 @@ func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options
 		r.Group(func(r chi.Router) {
 			r.Use(requireUser)
 			r.Get("/me", h.me)
+			r.Delete("/me", h.deleteAccount)
 			r.With(lookups).Post("/invites/{code}/accept", h.accept)
 			r.Post("/spaces", h.create)
 
@@ -68,6 +69,7 @@ func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options
 						o.Inside(r)
 					}
 				})
+				r.Post("/leave", h.leave)
 				if o.InsideAlways != nil {
 					o.InsideAlways(r)
 				}
@@ -145,6 +147,22 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) newInvite(w http.ResponseWriter, r *http.Request) {
 	h.withSpace(w, r, "replace invite", h.svc.NewInvite)
+}
+
+func (h *handler) leave(w http.ResponseWriter, r *http.Request) {
+	h.done(w, "leave space", h.svc.Leave(r.Context(), chi.URLParam(r, "spaceID"), auth.UserID(r.Context())))
+}
+
+func (h *handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	h.done(w, "delete account", h.svc.DeleteAccount(r.Context(), auth.UserID(r.Context())))
+}
+
+func (h *handler) done(w http.ResponseWriter, doing string, err error) {
+	if err != nil {
+		h.fail(w, doing, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *handler) withSpace(w http.ResponseWriter, r *http.Request, doing string,

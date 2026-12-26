@@ -45,6 +45,14 @@ type Space struct {
 	Members []Member `json:"members"`
 	// Invite is set while the second place is free and a code is live.
 	Invite *Invite `json:"invite"`
+	// Left is set once the other person has left, which closes the space.
+	Left *Left `json:"left"`
+}
+
+// Left is the person who is no longer in a closed space.
+type Left struct {
+	Name string    `json:"name"` // empty if they deleted their account
+	At   time.Time `json:"at"`
 }
 
 // Member is one of the people in a space.
@@ -64,6 +72,7 @@ type Invite struct {
 
 // Person is the signed-in person.
 type Person struct {
+	ID      string  `json:"id"`
 	Name    string  `json:"name"`
 	SpaceID *string `json:"space_id"`
 }
@@ -108,7 +117,7 @@ func (s *Service) Me(ctx context.Context, userID string) (Person, error) {
 	if err != nil {
 		return Person{}, err
 	}
-	p := Person{Name: name}
+	p := Person{ID: userID, Name: name}
 	spaceID, err := s.repo().currentSpace(ctx, userID)
 	if err != nil {
 		return Person{}, err
@@ -344,6 +353,71 @@ func cleanName(name string) (string, error) {
 		return "", ErrBadName
 	}
 	return name, nil
+}
+
+// Leave takes the person out of the space for good. That closes it for the one
+// who stays, or deletes it when nobody does.
+func (s *Service) Leave(ctx context.Context, spaceID, userID string) error {
+	return s.inTx(ctx, func(r repository) error {
+		if err := r.lockUser(ctx, userID); err != nil {
+			return err
+		}
+		if err := r.lockSpaces(ctx, spaceID); err != nil {
+			return err
+		}
+		return leave(ctx, r, spaceID, userID)
+	})
+}
+
+// leave needs the space to be locked.
+func leave(ctx context.Context, r repository, spaceID, userID string) error {
+	left, err := r.leave(ctx, spaceID, userID)
+	if err != nil {
+		return err
+	}
+	if !left {
+		return ErrNotFound // asked twice at once
+	}
+	empty, err := r.isEmpty(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	if empty {
+		return r.deleteSpace(ctx, spaceID)
+	}
+	return r.close(ctx, spaceID)
+}
+
+// DeleteAccount leaves the person's space and deletes everything that is
+// theirs: sessions, devices, notes, the saved list, and the links they sent
+// with what the other person wrote on them.
+func (s *Service) DeleteAccount(ctx context.Context, userID string) error {
+	return s.inTx(ctx, func(r repository) error {
+		if err := r.lockUser(ctx, userID); err != nil {
+			return err
+		}
+		current, err := r.currentSpace(ctx, userID)
+		if err != nil {
+			return err
+		}
+		// Also the spaces they left: their links are still in there.
+		all, err := r.everySpace(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if err := r.lockSpaces(ctx, all...); err != nil {
+			return err
+		}
+		if current != "" {
+			if err := leave(ctx, r, current, userID); err != nil {
+				return err
+			}
+		}
+		if err := r.deleteUser(ctx, userID); err != nil {
+			return err
+		}
+		return r.touchAll(ctx, all)
+	})
 }
 
 // membership is ErrNotFound unless userID is in the space now.
