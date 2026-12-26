@@ -217,11 +217,14 @@ func (r repository) address(ctx context.Context, spaceID, linkID string) (string
 	return address, nil
 }
 
-func (r repository) setPreview(ctx context.Context, linkID string, p previews.Preview) error {
-	_, err := r.exec(ctx, "store preview",
-		`UPDATE links SET title = $2, thumbnail_url = $3, type = $4, preview_pending = false WHERE id = $1`,
-		linkID, p.Title, p.ThumbnailURL, p.Type)
-	return err
+// setPreview reports false when the link the preview was fetched for is gone.
+// Its ID can be in use again, so the address has to match too.
+func (r repository) setPreview(ctx context.Context, spaceID, linkID, address string, p previews.Preview) (bool, error) {
+	n, err := r.exec(ctx, "store preview",
+		`UPDATE links SET title = $4, thumbnail_url = $5, type = $6, preview_pending = false
+		 WHERE id = $1 AND space_id = $2 AND url = $3 AND preview_pending`,
+		linkID, spaceID, address, p.Title, p.ThumbnailURL, p.Type)
+	return n == 1, err
 }
 
 func (r repository) exec(ctx context.Context, doing, query string, args ...any) (int64, error) {

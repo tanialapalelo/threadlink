@@ -19,6 +19,9 @@ import (
 const (
 	maxBodyBytes     = 4 << 10
 	lookupsPerMinute = 10
+	// wideLookupsPerMinute is for a whole IPv6 network, which could guess codes
+	// from many addresses at once.
+	wideLookupsPerMinute = 100
 )
 
 // uuidPattern keeps anything that is no ID away from the database.
@@ -45,7 +48,9 @@ type handler struct {
 // a valid access token.
 func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options, log *slog.Logger) func(chi.Router) {
 	h := &handler{svc: svc, log: log}
-	lookups := limit.New(lookupsPerMinute, time.Minute).By(limit.Address(o.TrustProxy))
+	narrow := limit.New(lookupsPerMinute, time.Minute).By(limit.Address(o.TrustProxy))
+	wide := limit.New(wideLookupsPerMinute, time.Minute).By(limit.WideAddress(o.TrustProxy))
+	lookups := func(next http.Handler) http.Handler { return narrow(wide(next)) }
 	return func(r chi.Router) {
 		// Open to anyone who has a code, so it is limited.
 		r.With(lookups).Get("/invites/{code}", h.look)

@@ -58,29 +58,35 @@ func (l *Limiter) By(key func(*http.Request) string) func(http.Handler) http.Han
 
 // Address is the client's address, for By. With trustProxy it comes from
 // X-Real-IP, which is only safe behind a proxy that sets it.
-func Address(trustProxy bool) func(*http.Request) string {
+func Address(trustProxy bool) func(*http.Request) string { return address(trustProxy, 64) }
+
+// WideAddress is like Address, but counts a whole /48 as one: a company or a
+// server can have all of that, and with it 65,536 of the smaller ones.
+func WideAddress(trustProxy bool) func(*http.Request) string { return address(trustProxy, 48) }
+
+func address(trustProxy bool, bits int) func(*http.Request) string {
 	return func(r *http.Request) string {
 		if trustProxy {
 			if ip := r.Header.Get("X-Real-IP"); ip != "" {
-				return network(ip)
+				return network(ip, bits)
 			}
 		}
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil {
 			host = r.RemoteAddr
 		}
-		return network(host)
+		return network(host, bits)
 	}
 }
 
-// network is what a limit is counted by: an IPv4 address, or the /64 of an
-// IPv6 one, because one connection usually has all of it.
-func network(address string) string {
+// network is what a limit is counted by: an IPv4 address, or the first bits of
+// an IPv6 one, because one connection usually has a whole /64.
+func network(address string, bits int) string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil || ip.Unmap().Is4() {
 		return address
 	}
-	prefix, err := ip.Prefix(64)
+	prefix, err := ip.Prefix(bits)
 	if err != nil {
 		return address
 	}

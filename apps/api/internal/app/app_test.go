@@ -127,6 +127,13 @@ func TestLimits(t *testing.T) {
 		t.Errorf("headers: %v", res.Header)
 	}
 
+	space := a.Space(budi)
+	for range 60 {
+		a.Want(a.Call("GET", "/spaces/"+space+"/links?q=a", budi, ""), 200, "")
+	}
+	a.Want(a.Call("GET", "/spaces/"+space+"/links?q=a", budi, ""), 429, "too_many_tries")
+	a.Want(a.Call("GET", "/spaces/"+space+"/links", budi, ""), 200, "")
+
 	for range 58 {
 		a.SignIn("Alya")
 	}

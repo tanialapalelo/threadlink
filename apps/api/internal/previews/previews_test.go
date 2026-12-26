@@ -21,12 +21,13 @@ import (
 
 func TestParseURL(t *testing.T) {
 	for raw, want := range map[string]string{
-		" https://Example.com/a?b=c#d ": "https://example.com/a?b=c#d",
-		"http://bücher.example/x":       "http://xn--bcher-kva.example/x",
-		"https://example.com:8443/":     "https://example.com:8443/",
-		"https://My_site.example.com/a": "https://my_site.example.com/a",
-		"https://r3---sn-abc.example/x": "https://r3---sn-abc.example/x",
-		"https://foo-.example.com/":     "https://foo-.example.com/",
+		" https://Example.com/a?b=c#d ":  "https://example.com/a?b=c#d",
+		"http://bücher.example/x":        "http://xn--bcher-kva.example/x",
+		"https://example.com:8443/":      "https://example.com:8443/",
+		"https://My_site.example.com/a":  "https://my_site.example.com/a",
+		"https://r3---sn-abc.example/x":  "https://r3---sn-abc.example/x",
+		"https://foo-.example.com/":      "https://foo-.example.com/",
+		"https://example.com/?q=\u202eé": "https://example.com/?q=%E2%80%AE%C3%A9",
 	} {
 		u, err := ParseURL(raw)
 		if err != nil || u.String() != want {
@@ -36,6 +37,7 @@ func TestParseURL(t *testing.T) {
 	for _, raw := range []string{
 		"", "example.com", "javascript:alert(1)", "ftp://example.com", "file:///etc/passwd", "https://", "https:example.com",
 		"https://google.com@evil.example/", "https://user:pass@example.com", "https://exa mple.com", "https://exa\nmple.com/",
+		"https://\u200b/evil.example/login", "https://\u00ad:443/x", "https://./x", "https://example.com/?q=\xff",
 		"data:text/html,x", "https://example.com/" + strings.Repeat("a", 2048),
 	} {
 		if u, err := ParseURL(raw); !errors.Is(err, ErrBadURL) {
@@ -172,6 +174,7 @@ func TestOnlyPublicHTTPSPictures(t *testing.T) {
 		"http://site.example/a.jpg", "https://192.168.1.1/a.jpg", "https://localhost/a.jpg", "https://router/a.jpg",
 		"https://printer.local/a.jpg", "https://[::1]/a.jpg", "data:image/png;base64,AAAA", "javascript:alert(1)",
 		"https://site.example:8443/a.jpg", "https://127.0.0.0x1/a.jpg", "https://u:p@site.example/a.jpg",
+		"https://router.lan/a.jpg", "https://nas.home.arpa/a.jpg", "https://printer.home/a.jpg",
 	} {
 		if got := imageURL(base, raw); got != "" {
 			t.Errorf("%s: got %s, want nothing", raw, got)

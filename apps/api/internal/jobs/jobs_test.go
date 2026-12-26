@@ -82,3 +82,30 @@ func TestTwoWorkersNeverShareAJob(t *testing.T) {
 		}
 	}
 }
+
+func TestAJobThatNeverEndedIsGivenUp(t *testing.T) {
+	conn, ctx := testdb.New(t), context.Background()
+	done := 0
+	r := NewRunner(conn, map[string]Handler{"x": func(_ context.Context, _ json.RawMessage, last bool) error {
+		if done++; !last {
+			t.Error("not the last attempt")
+		}
+		return nil
+	}}, slog.New(slog.DiscardHandler))
+	// Cut off during the last attempt: done again. Cut off every time: dropped.
+	for attempts, want := range map[int]int{MaxAttempts: 1, giveUpAfter: 0} {
+		done = 0
+		if err := Add(ctx, conn, "x", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(`UPDATE jobs SET attempts = $1`, attempts); err != nil {
+			t.Fatal(err)
+		}
+		if did, err := r.Next(ctx); !did || err != nil {
+			t.Fatalf("%v %v", did, err)
+		}
+		if did, _ := r.Next(ctx); did || done != want {
+			t.Fatalf("after %d attempts it was done %d times, want %d", attempts, done, want)
+		}
+	}
+}

@@ -2,9 +2,11 @@ package previews
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -18,7 +20,7 @@ var ErrBadURL = errors.New("not a web address")
 // ASCII, so a name that only looks like another one can be told apart.
 func ParseURL(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > maxURLLength || strings.ContainsFunc(raw, unicode.IsControl) {
+	if raw == "" || len(raw) > maxURLLength || !utf8.ValidString(raw) || strings.ContainsFunc(raw, unicode.IsControl) {
 		return nil, ErrBadURL
 	}
 	u, err := url.Parse(raw)
@@ -38,15 +40,36 @@ func ParseURL(raw string) (*url.URL, error) {
 				return nil, ErrBadURL
 			}
 		}
+		// Invisible characters are gone now, and maybe nothing is left. Browsers
+		// then open the first part of the path as the host.
+		if strings.Trim(host, ".") == "" {
+			return nil, ErrBadURL
+		}
 		if port := u.Port(); port != "" {
 			host += ":" + port
 		}
 		u.Host = host
 	}
+	// The rest of an address is written in ASCII by String.
+	u.RawQuery = asciiQuery(u.RawQuery)
 	if len(u.String()) > maxURLLength {
 		return nil, ErrBadURL
 	}
 	return u, nil
+}
+
+// asciiQuery escapes other alphabets, and with them the invisible marks that
+// make an address look like another one.
+func asciiQuery(query string) string {
+	var b strings.Builder
+	for _, c := range []byte(query) {
+		if c < utf8.RuneSelf {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 // Domain is the host people recognise, without "www.".

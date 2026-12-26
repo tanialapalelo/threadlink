@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
@@ -44,11 +45,7 @@ func (s *Service) AddTag(ctx context.Context, spaceID, userID, linkID, name stri
 			return err
 		}
 		// Both people can add tags at once, but Touch makes them take turns.
-		link, err := r.get(ctx, spaceID, userID, linkID)
-		if err == nil && len(link.Tags) > maxTagsPerLink {
-			return ErrManyTags
-		}
-		return err
+		return r.checkTags(ctx, spaceID, linkID)
 	})
 }
 
@@ -84,8 +81,8 @@ func (s *Service) DeleteTag(ctx context.Context, spaceID, tagID string) error {
 }
 
 func cleanTag(name string) (string, error) {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" || utf8.RuneCountInString(name) > maxTagLength || strings.ContainsFunc(name, unicode.IsControl) {
+	name = strings.Join(strings.Fields(spaces.WithoutBidi(name)), " ")
+	if !strings.ContainsFunc(name, spaces.IsVisible) || utf8.RuneCountInString(name) > maxTagLength || strings.ContainsFunc(name, unicode.IsControl) {
 		return "", ErrBadTag
 	}
 	return name, nil
@@ -126,6 +123,22 @@ func (r repository) addTag(ctx context.Context, spaceID, linkID, name string) er
 		     ON CONFLICT (space_id, lower(name)) DO UPDATE SET name = tags.name RETURNING id)
 		 INSERT INTO link_tags (link_id, tag_id) SELECT $2, id FROM tag ON CONFLICT DO NOTHING`, spaceID, linkID, name)
 	return err
+}
+
+// checkTags refuses what addTag just did when there are too many tags, on the
+// link or in the space.
+func (r repository) checkTags(ctx context.Context, spaceID, linkID string) error {
+	var onLink, inSpace int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT (SELECT count(*) FROM link_tags WHERE link_id = $1), (SELECT count(*) FROM tags WHERE space_id = $2)`,
+		linkID, spaceID).Scan(&onLink, &inSpace)
+	if err != nil {
+		return fmt.Errorf("count tags: %w", err)
+	}
+	if onLink > maxTagsPerLink || inSpace > maxTags {
+		return ErrManyTags
+	}
+	return nil
 }
 
 func (r repository) removeTag(ctx context.Context, linkID, tagID string) error {
