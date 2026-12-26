@@ -7,8 +7,8 @@ export function contentSecurityPolicy(nonce: string, development: boolean): stri
   return Object.entries({
     "default-src": "'self'",
     // Only scripts of this answer, and what they load themselves: Google's
-    // sign-in script is one of those.
-    "script-src": `'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ""}`,
+    // sign-in script is one of those. Its address is for older browsers.
+    "script-src": `'self' 'nonce-${nonce}' 'strict-dynamic' ${google}client${development ? " 'unsafe-eval'" : ""}`,
     // Google's button and React both write styles into the page.
     "style-src": `'self' 'unsafe-inline' ${google}style`,
     // Pictures of links stay on the site they come from.

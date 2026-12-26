@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { isSignedOut } from "./api";
+import { isRefused, isSignedOut } from "./api";
 import { getPage, getTags, type Page, type TagCount } from "./links";
 import { useSpace } from "./space-context";
 
@@ -23,7 +23,7 @@ function join(page: Page, more: Page): Page {
  * is false.
  */
 export function useLinks(list: string) {
-  const { space, version } = useSpace();
+  const { space, version, readFailed } = useSpace();
   const [loaded, setLoaded] = useState<{ list: string; page: Page } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -40,13 +40,15 @@ export function useLinks(list: string) {
         setFailed(false);
       },
       (err: unknown) => {
-        if (!cancelled && !isSignedOut(err)) setFailed(true);
+        if (cancelled || isSignedOut(err)) return;
+        setFailed(true);
+        if (!isRefused(err)) readFailed();
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [space.id, list, version, attempt]);
+  }, [space.id, list, version, attempt, readFailed]);
 
   async function loadMore() {
     if (!loaded?.page.next) return;
@@ -79,7 +81,7 @@ export function useLinks(list: string) {
 
 /** The tags of the space, most used first. Null until they load. */
 export function useTags() {
-  const { space, version } = useSpace();
+  const { space, version, readFailed } = useSpace();
   const [tags, setTags] = useState<TagCount[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -93,13 +95,15 @@ export function useTags() {
         setFailed(false);
       },
       (err: unknown) => {
-        if (!cancelled && !isSignedOut(err)) setFailed(true);
+        if (cancelled || isSignedOut(err)) return;
+        setFailed(true);
+        if (!isRefused(err)) readFailed();
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [space.id, version, attempt]);
+  }, [space.id, version, attempt, readFailed]);
 
   return {
     tags,

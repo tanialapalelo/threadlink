@@ -103,3 +103,14 @@ test("a session that ends while the app is open goes to sign-in with the signed-
 
   expect(replace).toHaveBeenCalledWith("/signin?next=%2Ffeed&ended=1");
 });
+
+test("reloads when somebody signs in or out in another tab", async () => {
+  const reload = vi.fn();
+  vi.stubGlobal("location", { ...window.location, pathname: "/feed", search: "", reload });
+  await renderGate();
+  await screen.findByText("signed-in page");
+  fireEvent(window, new StorageEvent("storage", { key: "something-else" }));
+  expect(reload).not.toHaveBeenCalled();
+  fireEvent(window, new StorageEvent("storage", { key: "threadlink.session-changed" }));
+  expect(reload).toHaveBeenCalled();
+});

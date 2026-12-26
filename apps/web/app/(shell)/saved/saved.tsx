@@ -1,7 +1,7 @@
 "use client";
 
 import { Bookmark } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Empty, LinkList } from "@/components/links/link-list";
 import { linkTitle } from "@/components/links/thumb";
@@ -12,7 +12,8 @@ import { otherName } from "@/lib/spaces";
 import { useLinks } from "@/lib/use-links";
 import { StaleBanner } from "../feed/banners";
 
-type Removed = { link: Link; after: string | null };
+/** `off` is false after it was put back, until the list has it again. */
+type Removed = { link: Link; after: string | null; off: boolean };
 
 /** The list with the links that were just taken off it, each in its old place. */
 export function withRemoved(links: Link[], removed: Removed[]): Link[] {
@@ -33,22 +34,28 @@ export function Saved() {
   const [failed, setFailed] = useState(false);
   const name = otherName(space);
   const links = withRemoved(list.page?.links ?? [], removed);
+  const isOff = (link: Link) => removed.some((r) => r.link.id === link.id && r.off);
+  // One change after the other, so the last tap wins.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
-  async function toggle(link: Link) {
-    const off = removed.some((r) => r.link.id === link.id);
-    const before = removed;
+  function toggle(link: Link) {
+    const off = !isOff(link);
+    const mark = (value: boolean) =>
+      setRemoved((now) => {
+        if (now.some((r) => r.link.id === link.id)) {
+          return now.map((r) => (r.link.id === link.id ? { ...r, off: value } : r));
+        }
+        const at = links.findIndex((l) => l.id === link.id);
+        return [...now, { link, after: links[at - 1]?.id ?? null, off: value }];
+      });
     setFailed(false);
-    if (off) setRemoved(removed.filter((r) => r.link.id !== link.id));
-    else {
-      const at = links.findIndex((l) => l.id === link.id);
-      setRemoved([...removed, { link, after: links[at - 1]?.id ?? null }]);
-    }
-    try {
-      await setSaved(space.id, link.id, off);
-    } catch {
-      setRemoved(before);
-      setFailed(true);
-    }
+    mark(off);
+    saving.current = saving.current
+      .then(() => setSaved(space.id, link.id, !off))
+      .catch(() => {
+        mark(!off);
+        setFailed(true);
+      });
   }
 
   return (
@@ -78,11 +85,11 @@ export function Saved() {
           space.closed
             ? undefined
             : (link) => {
-                const off = removed.some((r) => r.link.id === link.id);
+                const off = isOff(link);
                 return (
                   <IconButton
                     label={t(off ? "saved.add" : "saved.remove", { title: linkTitle(link) })}
-                    onClick={() => void toggle(link)}
+                    onClick={() => toggle(link)}
                   >
                     <Bookmark aria-hidden strokeWidth={1.5} size={20} className={off ? "" : "fill-current"} />
                   </IconButton>

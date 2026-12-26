@@ -9,6 +9,7 @@ import { Button } from "./button";
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const DRAG_TO_CLOSE_PX = 80;
 const HISTORY_MARK = "threadlinkSheet";
+let opened = 0;
 
 const CloseContext = createContext<() => void>(() => {});
 
@@ -28,6 +29,10 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   const onCloseRef = useRef(onClose);
   const dragStart = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
+  // Which history entry is this sheet's, and whether it can still be closed: a
+  // late answer to something it started must not close the next one.
+  const [mark] = useState(() => ++opened);
+  const open = useRef(false);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -35,9 +40,11 @@ export function Sheet({ title, onClose, children }: SheetProps) {
 
   // Closing goes through history, so the entry added on open is removed and Back means the same thing.
   const close = useCallback(() => {
-    if (window.history.state?.[HISTORY_MARK]) window.history.back();
+    if (!open.current) return;
+    open.current = false;
+    if (window.history.state?.[HISTORY_MARK] === mark) window.history.back();
     else onCloseRef.current();
-  }, []);
+  }, [mark]);
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -50,13 +57,18 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   }, []);
 
   useEffect(() => {
-    if (!window.history.state?.[HISTORY_MARK]) {
-      window.history.pushState({ ...window.history.state, [HISTORY_MARK]: true }, "");
-    }
+    open.current = true;
+    const state = { ...window.history.state, [HISTORY_MARK]: mark };
+    // An entry of a sheet that is gone is used again.
+    if (window.history.state?.[HISTORY_MARK]) window.history.replaceState(state, "");
+    else window.history.pushState(state, "");
     const onPop = () => onCloseRef.current();
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    return () => {
+      open.current = false;
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [mark]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

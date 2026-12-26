@@ -41,10 +41,31 @@ test("a link taken off the list stays until the page is left, and can be put bac
   expect(screen.getByRole("button", { name: "Remove Kyoto by train from saved" })).toBeInTheDocument();
 });
 
+test("a link that is put back stays while the list does not have it yet", async () => {
+  let saved = [aLink({ saved: true })];
+  let tag = "a";
+  const api = renderSaved({
+    "GET /spaces/s1/saved": () => json(200, aPage(saved)),
+    "GET /spaces/s1/links?unseen=true": () =>
+      new Response(JSON.stringify({ links: [], next: null, unseen: 0 }), { status: 200, headers: { ETag: tag } }),
+    "DELETE /spaces/s1/links/l1/saved": () => json(200, aLink()),
+    "PUT /spaces/s1/links/l1/saved": () => json(200, aLink({ saved: true })),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Remove Kyoto by train from saved" }));
+  await waitFor(() => expect(api.calls("DELETE /spaces/s1/links/l1/saved")).toHaveLength(1));
+  saved = [];
+  tag = "b";
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(api.calls("GET /spaces/s1/saved").length).toBeGreaterThan(1));
+  fireEvent.click(await screen.findByRole("button", { name: "Save Kyoto by train again" }));
+  await waitFor(() => expect(api.calls("PUT /spaces/s1/links/l1/saved")).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "Remove Kyoto by train from saved" })).toBeInTheDocument();
+});
+
 test("removed links keep their place", () => {
   const [a, b, c] = ["a", "b", "c"].map((id) => aLink({ id }));
   const ids = (links: { id: string }[]) => links.map((l) => l.id).join("");
-  expect(ids(withRemoved([a, c], [{ link: b, after: "a" }]))).toBe("abc");
-  expect(ids(withRemoved([b, c], [{ link: a, after: null }]))).toBe("abc");
-  expect(ids(withRemoved([a, b, c], [{ link: b, after: "a" }]))).toBe("abc");
+  expect(ids(withRemoved([a, c], [{ link: b, after: "a", off: true }]))).toBe("abc");
+  expect(ids(withRemoved([b, c], [{ link: a, after: null, off: true }]))).toBe("abc");
+  expect(ids(withRemoved([a, b, c], [{ link: b, after: "a", off: true }]))).toBe("abc");
 });

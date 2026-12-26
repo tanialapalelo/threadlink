@@ -123,6 +123,69 @@ test("without a connection the link waits on this device, and is sent when it is
   await waitFor(() => expect(screen.queryByText("Not sent yet")).not.toBeInTheDocument());
 });
 
+test("a link still being sent when the sheet is closed is not lost, and the next sheet stays", async () => {
+  let answer: (res: Response) => void = () => {};
+  renderFeed("", {
+    [list]: () => json(200, aPage([])),
+    [send]: () => new Promise<Response>((done) => (answer = done)),
+  });
+  await fillAndSend();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "Paste a link" }));
+
+  await act(async () => answer(json(502, {})));
+  await waitFor(() => expect(readUnsent(unsentKey("u1", "s1"))).toHaveLength(1));
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(screen.getByRole("dialog", { name: "Send to Ardi" })).toBeInTheDocument();
+});
+
+test("another address after a lost answer is another link; a new note is added to the same one", async () => {
+  const api = renderFeed("", {
+    [list]: () => json(200, aPage([])),
+    [send]: () => json(502, {}),
+    "PUT /spaces/s1/links/l1/note": () => json(200, aLink()),
+  });
+  await fillAndSend();
+  await screen.findByRole("alert");
+  const id = (n: number) => JSON.parse(String(api.calls(send)[n][1]?.body)).id;
+
+  fireEvent.change(screen.getByLabelText("Link"), { target: { value: "https://example.com/b" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(api.calls(send)).toHaveLength(2));
+  expect(id(1)).not.toBe(id(0));
+  await screen.findByRole("alert");
+
+  // The second try had arrived, with the note of then.
+  const tags = ["travel", "food"].map((name, i) => ({ id: `t${i}`, name }));
+  api.routes[send] = () => json(201, aLink({ mine: true, tags, notes: [{ mine: true, text: "For you" }] }));
+  fireEvent.change(screen.getByLabelText("Note for Ardi, optional"), { target: { value: "Better" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(id(2)).toBe(id(1));
+  expect(String(api.calls("PUT /spaces/s1/links/l1/note")[0][1]?.body)).toContain("Better");
+});
+
+test("a list that fails after news is read again with the next check", async () => {
+  let tag = "a";
+  const api = renderFeed("", {
+    [list]: () => json(200, aPage([aLink()])),
+    [`${list}?unseen=true`]: () =>
+      new Response(JSON.stringify({ ...aPage([]), unseen: 0 }), { status: 200, headers: { ETag: tag } }),
+  });
+  await screen.findByText("Kyoto by train");
+  api.routes[list] = () => json(502, {});
+  tag = "b";
+  act(() => void window.dispatchEvent(new Event("online")));
+  await waitFor(() => expect(api.calls(list).length).toBeGreaterThan(1));
+  await act(async () => {});
+
+  api.routes[list] = () => json(200, aPage([aLink({ id: "l2", title: "Second" })]));
+  api.routes[`${list}?unseen=true`] = () => new Response(null, { status: 304 });
+  act(() => void window.dispatchEvent(new Event("online")));
+  expect(await screen.findByText("Second")).toBeInTheDocument();
+});
+
 test("a closed space can only be read", async () => {
   renderFeed("", { [list]: () => json(200, aPage([aLink()])) }, {
     ...together,
@@ -164,6 +227,15 @@ test("a search marks the words, counts, and offers what the filters hide", async
   fireEvent.click(screen.getByRole("button", { name: "Show all 2" }));
   expect(nav.router.replace).toHaveBeenCalledWith("/feed?q=train&view=search", { scroll: false });
   expect(api.calls(`${list}?q=train&from=me&count=true`)).toHaveLength(1);
+});
+
+test("a long pasted title searches with its first ten words", async () => {
+  const words = "a b c d e f g h i j".split(" ");
+  const api = renderFeed(`view=search&q=${[...words, "k", "l"].join("+")}`, {
+    [`${list}?q=${words.join("+")}&count=true`]: () => json(200, aPage([aLink()], { total: 1, total_anywhere: 1 })),
+  });
+  expect(await screen.findByText(/Kyoto/)).toBeInTheDocument();
+  expect(api.calls(`${list}?q=${words.join("+")}&count=true`)).toHaveLength(1);
 });
 
 test("typing searches after a pause", async () => {

@@ -15,6 +15,8 @@ import { useLinks } from "@/lib/use-links";
 import { StaleBanner } from "./banners";
 
 const TYPING_PAUSE_MS = 250;
+// The API takes no more. They are enough to find a pasted title.
+const MAX_WORDS = 10;
 
 type Filters = { q: string; from: Sender | ""; type: LinkType | "" };
 
@@ -43,7 +45,17 @@ export function Search() {
   const filters = read(useSearchParams());
   const [text, setText] = useState(filters.q);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    // Leaving through a link must not be undone by words typed just before.
+    const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest("a")) clearTimeout(timer.current);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      clearTimeout(timer.current);
+    };
+  }, []);
 
   function show(next: Filters) {
     clearTimeout(timer.current);
@@ -52,7 +64,7 @@ export function Search() {
     router.replace(`${pathname}?${params}`, { scroll: false });
   }
 
-  const query = write(filters).toString();
+  const query = write({ ...filters, q: filters.q.split(/\s+/).filter(Boolean).slice(0, MAX_WORDS).join(" ") }).toString();
   return (
     <>
       <div className="z-[5] bg-bg min-[900px]:sticky min-[900px]:top-0">
@@ -210,7 +222,7 @@ function Options<T extends string>({
 function Results({ filters, query, onShowAll }: { filters: Filters; query: string; onShowAll: () => void }) {
   const list = useLinks(`links?${query}&count=true`);
   // The words of the results on screen, which can be one search behind.
-  const words = filters.q.split(/\s+/).filter(Boolean);
+  const words = filters.q.split(/\s+/).filter(Boolean).slice(0, MAX_WORDS);
   const total = list.page?.total ?? 0;
   return (
     <>

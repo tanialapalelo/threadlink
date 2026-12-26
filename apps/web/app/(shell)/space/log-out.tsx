@@ -6,12 +6,14 @@ import { useUnsent } from "@/components/links/unsent-links";
 import { ConfirmDialog } from "@/components/sheet";
 import { api } from "@/lib/api";
 import { t } from "@/lib/messages";
-import { turnOff } from "@/lib/push";
+import { confirmDevice, forgetDevice, removeDevice } from "@/lib/push";
+import { useSpace } from "@/lib/space-context";
 import { clearUnsent } from "@/lib/unsent";
 
 export function LogOut() {
   const router = useRouter();
-  const { key, links } = useUnsent();
+  const { me } = useSpace();
+  const { links } = useUnsent();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -22,14 +24,16 @@ export function LogOut() {
     try {
       // First, while there is a session: this device must not go on showing
       // notifications for somebody who left it.
-      await turnOff();
+      await removeDevice();
       await api.logout();
-      clearUnsent(key);
+      await forgetDevice();
+      clearUnsent(me.id);
       router.replace("/signin");
     } catch {
       // The session is still valid on the server, so the person stays signed in.
       setFailed(true);
       setBusy(false);
+      confirmDevice().catch(() => {}); // or on the next start
     }
   }
 

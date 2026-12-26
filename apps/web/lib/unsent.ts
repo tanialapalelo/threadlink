@@ -70,8 +70,15 @@ export function removeUnsent(key: string, id: string): void {
   );
 }
 
-export function clearUnsent(key: string): void {
-  write(key, []);
+/** Everything of a person, also of a space they are not in anymore. */
+export function clearUnsent(personId: string): void {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(`${prefix}.${personId}.`)) write(key, []);
+    }
+  } catch {
+    // Storage is off, so there is nothing.
+  }
 }
 
 /**
@@ -83,10 +90,23 @@ export async function resend(key: string, spaceId: string, link: Unsent): Promis
   removeUnsent(key, link.id);
 }
 
-/** Sends all of them, oldest first, and stops when there is still no connection. */
-export async function resendAll(key: string, spaceId: string): Promise<number> {
+const sending = new Map<string, Promise<number>>();
+
+/**
+ * Sends all of them, oldest first, and stops when there is still no
+ * connection. Returns how many went. Asked again meanwhile, it does not start twice.
+ */
+export function resendAll(key: string, spaceId: string): Promise<number> {
+  const running = sending.get(key) ?? sendAll(key, spaceId).finally(() => sending.delete(key));
+  sending.set(key, running);
+  return running;
+}
+
+async function sendAll(key: string, spaceId: string): Promise<number> {
   let sent = 0;
   for (const link of [...readUnsent(key)].reverse()) {
+    // Removed while the ones before it were sent.
+    if (!readUnsent(key).some((l) => l.id === link.id)) continue;
     try {
       await resend(key, spaceId, link);
       sent++;

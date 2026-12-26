@@ -40,7 +40,7 @@ export function LinkDetail({ list }: { list: "/feed" | "/saved" }) {
 }
 
 function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
-  const { space, version, refresh } = useSpace();
+  const { space, version, refresh, readFailed } = useSpace();
   const back = useListAddress(list);
   const router = useRouter();
   const [link, setLink] = useState<SharedLink | "loading" | "problem" | "missing">("loading");
@@ -58,13 +58,16 @@ function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
         if (cancelled || isSignedOut(err)) return;
         if (err instanceof ApiError && err.status === 404) setLink("missing");
         // What is on screen stays when only the refresh failed.
-        else setLink((now) => (typeof now === "object" ? now : "problem"));
+        else {
+          setLink((now) => (typeof now === "object" ? now : "problem"));
+          readFailed();
+        }
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [space.id, id, version, attempt]);
+  }, [space.id, id, version, attempt, readFailed]);
 
   const loaded = typeof link === "object";
   const unseen = loaded && link.unseen;
@@ -219,18 +222,22 @@ type PartProps = { link: SharedLink; onChange: (link: SharedLink) => void };
 function Actions({ link, onChange }: PartProps) {
   const { space, refresh } = useSpace();
   const [failed, setFailed] = useState(false);
+  // What was tapped, until the API has it. One change at a time.
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  const saved = wanted ?? link.saved;
   const app = appName(link.domain);
 
   async function toggle() {
+    if (wanted !== null) return;
     setFailed(false);
-    onChange({ ...link, saved: !link.saved });
+    setWanted(!saved);
     try {
-      onChange(await setSaved(space.id, link.id, !link.saved));
+      onChange(await setSaved(space.id, link.id, !saved));
       refresh();
     } catch {
-      onChange(link);
       setFailed(true);
     }
+    setWanted(null);
   }
 
   return (
@@ -247,9 +254,9 @@ function Actions({ link, onChange }: PartProps) {
           </a>
         )}
         {!space.closed && (
-          <Button variant="secondary" aria-pressed={link.saved} onClick={toggle} className="gap-2 bg-surface">
-            <Bookmark aria-hidden strokeWidth={1.5} size={20} className={link.saved ? "fill-current" : ""} />
-            {t(link.saved ? "detail.saved" : "detail.save")}
+          <Button variant="secondary" aria-pressed={saved} onClick={toggle} className="gap-2 bg-surface">
+            <Bookmark aria-hidden strokeWidth={1.5} size={20} className={saved ? "fill-current" : ""} />
+            {t(saved ? "detail.saved" : "detail.save")}
           </Button>
         )}
       </div>

@@ -91,16 +91,42 @@ async function tellApi(device: PushSubscription): Promise<void> {
  */
 export async function confirmDevice(): Promise<void> {
   const device = await subscription();
-  if (device) await tellApi(device);
+  if (!device) return;
+  const { public_key } = await getStatus();
+  if (!public_key) return;
+  // With another key than this server has now, no message would arrive.
+  if (keyOf(device) === public_key.replace(/=+$/, "")) await tellApi(device);
+  else await turnOn(public_key);
 }
 
-/** Before logging out: what follows on this device is not for this person. */
-export async function turnOff(): Promise<void> {
+function keyOf(device: PushSubscription): string {
+  const bytes = new Uint8Array(device.options.applicationServerKey ?? new ArrayBuffer(0));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
+
+/** Before logging out: the API stops writing to this device. */
+export async function removeDevice(): Promise<void> {
   const device = await subscription();
   if (!device) return;
   await api.request("/notifications/devices/remove", {
     method: "POST",
     body: JSON.stringify({ endpoint: device.endpoint }),
   });
-  await device.unsubscribe();
+}
+
+/**
+ * After a session ended: this browser takes no more messages, and the ones on
+ * screen go. The next person here is asked again. Never fails.
+ */
+export async function forgetDevice(): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    for (const shown of (await registration?.getNotifications?.()) ?? []) shown.close();
+    await (await subscription())?.unsubscribe();
+  } catch {
+    // The API drops the device once it has not been confirmed for a month.
+  }
 }

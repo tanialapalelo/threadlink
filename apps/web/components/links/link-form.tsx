@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import { ApiError, isSignedOut } from "@/lib/api";
-import { getPreview, sendLink, type Preview } from "@/lib/links";
+import { addTag, getPreview, putNote, sendLink, type Link, type NewLink, type Preview } from "@/lib/links";
 import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { otherName } from "@/lib/spaces";
@@ -31,6 +31,13 @@ export function sendProblem(err: unknown): MessageKey {
   return (err instanceof ApiError && err.code && problems[err.code]) || "error.retry";
 }
 
+// An earlier try may have arrived after all, with the note and tags of then.
+async function catchUp(spaceId: string, sent: Link, wanted: NewLink) {
+  if ((sent.notes.find((n) => n.mine)?.text ?? "") !== wanted.note) await putNote(spaceId, sent.id, wanted.note);
+  const has = new Set(sent.tags.map((tag) => tag.name.toLowerCase()));
+  for (const name of wanted.tags) if (!has.has(name.toLowerCase())) await addTag(spaceId, sent.id, name);
+}
+
 type Props = { initialUrl?: string; onSent: () => void };
 
 // The address, a note and tags. Used in the sheet and for shared links.
@@ -42,9 +49,16 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
   const [tags, setTags] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
-  // Kept while this form is open, so sending again after a problem never adds
-  // the link twice.
-  const id = useRef<string | null>(null);
+  // Kept for the same address while this form is open, so sending again after a
+  // problem never adds the link twice.
+  const tried = useRef<{ id: string; url: string } | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const noteId = useId();
   const name = otherName(space);
   const address = findAddress(url);
@@ -57,12 +71,18 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
     }
     setBusy(true);
     setProblem(null);
-    id.current ??= crypto.randomUUID();
-    const link = { id: id.current, url: address, note: note.trim(), tags: splitTags(tags) };
+    const again = tried.current?.url === address;
+    if (!tried.current || !again) tried.current = { id: crypto.randomUUID(), url: address };
+    const link = { id: tried.current.id, url: address, note: note.trim(), tags: splitTags(tags) };
+    let arrived = false;
     try {
-      await sendLink(space.id, link);
+      const sent = await sendLink(space.id, link);
+      arrived = true;
+      if (again) await catchUp(space.id, sent, link);
     } catch (err) {
-      const kept = err instanceof ApiError && err.kind === "network" && keepUnsent(unsentKey(me.id, space.id), link);
+      // Closed meanwhile: nobody sees the problem here, so the feed shows it.
+      const keep = !shown.current || (err instanceof ApiError && err.kind === "network");
+      const kept = keep && !arrived && keepUnsent(unsentKey(me.id, space.id), link);
       if (!kept) {
         if (!isSignedOut(err)) setProblem(sendProblem(err));
         setBusy(false);
@@ -70,7 +90,7 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
       }
     }
     refresh();
-    onSent();
+    if (shown.current) onSent();
   }
 
   return (

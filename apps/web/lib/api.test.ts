@@ -174,7 +174,7 @@ test("never writes the access token to storage or cookies", async () => {
     await api.signInWithGoogle("google-id-token");
     await api.request("/spaces");
 
-    expect(setItem).not.toHaveBeenCalled();
+    expect(JSON.stringify(setItem.mock.calls)).not.toContain("secret-");
     expect(cookieWrites).toEqual([]);
     const stored = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), document.cookie].join(" ");
     expect(stored).not.toContain("secret-");

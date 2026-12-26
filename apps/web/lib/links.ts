@@ -65,8 +65,8 @@ export async function getPreview(url: string): Promise<Preview> {
   return (await api.request("/link-previews", json("POST", { url }))) as Preview;
 }
 
-export async function sendLink(spaceId: string, link: NewLink): Promise<void> {
-  await api.request(`/spaces/${spaceId}/links`, json("POST", link));
+export async function sendLink(spaceId: string, link: NewLink): Promise<Link> {
+  return (await api.request(`/spaces/${spaceId}/links`, json("POST", link))) as Link;
 }
 
 export async function deleteLink(spaceId: string, linkId: string): Promise<void> {

@@ -31,8 +31,8 @@ async function open(page) {
   // Only ever a page of this app.
   let url = new URL("/feed", self.location.origin);
   try {
-    const wanted = new URL(page, self.location.origin);
-    if (wanted.origin === self.location.origin) url = wanted;
+    const wanted = typeof page === "string" && new URL(page, self.location.origin);
+    if (wanted && wanted.origin === self.location.origin) url = wanted;
   } catch {
     // The feed, then.
   }

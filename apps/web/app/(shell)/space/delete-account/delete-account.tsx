@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import { TextPage } from "@/components/text-page";
-import { api, isSignedOut } from "@/lib/api";
+import { api, ApiError, isSignedOut } from "@/lib/api";
 import { t } from "@/lib/messages";
-import { turnOff } from "@/lib/push";
+import { forgetDevice } from "@/lib/push";
 import { useSpace } from "@/lib/space-context";
 import { deleteAccount, otherName } from "@/lib/spaces";
-import { clearUnsent, unsentKey } from "@/lib/unsent";
+import { clearUnsent } from "@/lib/unsent";
 import { stayClass } from "../leave/leave";
 
 // A word is typed first, so it cannot happen by accident.
@@ -21,6 +21,7 @@ export function DeleteAccount() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const unclear = useRef(false);
   const other = space.closed ? null : otherName(space);
   const word = t("delete.word");
   const ready = typed.trim().toLowerCase() === word.toLowerCase();
@@ -29,17 +30,19 @@ export function DeleteAccount() {
     setBusy(true);
     setFailed(false);
     try {
-      await turnOff().catch(() => {}); // the account takes its devices along
       await deleteAccount();
     } catch (err) {
-      // Signed out is what a second try gets after the first one worked.
-      if (!isSignedOut(err)) {
+      // Signed out means done only if an earlier try got no clear answer: that
+      // one may have worked. Otherwise the session ended, and nothing was deleted.
+      if (!(isSignedOut(err) && unclear.current)) {
+        unclear.current ||= err instanceof ApiError && (err.kind === "network" || err.kind === "server");
         setFailed(true);
         setBusy(false);
         return;
       }
     }
-    clearUnsent(unsentKey(me.id, space.id));
+    clearUnsent(me.id);
+    await forgetDevice();
     await api.logout().catch(() => api.forget()); // drops the cookie
     router.replace("/signin?deleted=1");
   }

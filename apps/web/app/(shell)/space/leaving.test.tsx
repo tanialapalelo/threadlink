@@ -56,3 +56,26 @@ test("an account is only deleted after typing the word", async () => {
   expect(api.calls("DELETE /me")).toHaveLength(1);
   expect(api.calls("POST /auth/logout")).toHaveLength(1);
 });
+
+async function deleteIt() {
+  show(<DeleteAccount />);
+  const button = await screen.findByRole("button", { name: "Delete my account" });
+  fireEvent.change(screen.getByLabelText("Type “delete” to confirm"), { target: { value: "delete" } });
+  fireEvent.click(button);
+  await screen.findByRole("alert");
+  return button;
+}
+
+test("a session that ended is not taken for a deleted account", async () => {
+  spaceApi(together, { "DELETE /me": () => json(401, {}), "POST /auth/refresh": () => json(401, {}) });
+  await deleteIt();
+  expect(router.replace).not.toHaveBeenCalledWith("/signin?deleted=1");
+});
+
+test("signed out after a try without an answer means that try worked", async () => {
+  const api = spaceApi(together, { "DELETE /me": () => json(502, {}) });
+  const button = await deleteIt();
+  api.routes["DELETE /me"] = api.routes["POST /auth/refresh"] = () => json(401, {});
+  fireEvent.click(button);
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/signin?deleted=1"));
+});

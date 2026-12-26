@@ -9,7 +9,7 @@ import { ApiError, isSignedOut } from "@/lib/api";
 import { t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { leaveSpace, otherName } from "@/lib/spaces";
-import { clearUnsent, unsentKey } from "@/lib/unsent";
+import { clearUnsent } from "@/lib/unsent";
 
 export const stayClass =
   "inline-flex min-h-[50px] items-center justify-center rounded-input border border-line px-4 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
@@ -36,7 +36,7 @@ export function Leave() {
         return;
       }
     }
-    clearUnsent(unsentKey(me.id, space.id));
+    clearUnsent(me.id);
     router.replace("/welcome");
   }
 

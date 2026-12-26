@@ -1,3 +1,5 @@
+import { tellOtherTabs } from "./session-tabs";
+
 // The one way the web app talks to the API. Components never call fetch.
 //
 // The access token lives only in this module's memory, never in storage or a
@@ -28,6 +30,15 @@ export function isSignedOut(err: unknown): boolean {
   return err instanceof ApiError && err.kind === "signed_out";
 }
 
+// A request that hangs, as when a phone wakes up, must not block the ones after
+// it. Only for reading: whether something was changed would be unknown.
+const READ_TIMEOUT_MS = 20_000;
+
+/** Whether the API said no, so that asking again changes nothing. */
+export function isRefused(err: unknown): boolean {
+  return err instanceof ApiError && err.kind === "refused";
+}
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 // The routes that read the refresh cookie require this header, which a form
@@ -41,8 +52,9 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
   const signedOutListeners = new Set<() => void>();
 
   async function send(path: string, init: RequestInit): Promise<Response> {
+    const reading = !init.method || path === "/auth/refresh";
     try {
-      return await fetchFn(`/api${path}`, init);
+      return await fetchFn(`/api${path}`, reading ? { signal: AbortSignal.timeout(READ_TIMEOUT_MS), ...init } : init);
     } catch {
       throw new ApiError("network");
     }
@@ -164,6 +176,13 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
     const res = await send("/auth/logout", { method: "POST", headers: clientHeader, credentials: "same-origin" });
     if (!res.ok) throw await failure(res);
     accessToken = null;
+    tellOtherTabs();
+  }
+
+  // Another person may be signed in now.
+  async function signIn(path: string, body: unknown): Promise<void> {
+    await startSession(path, body);
+    tellOtherTabs();
   }
 
   /** Forgets the session in this tab, after the account it belonged to is gone. */
@@ -189,8 +208,8 @@ export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, i
     logout,
     forget,
     onSignedOut,
-    signInWithGoogle: (idToken: string) => startSession("/auth/google", { id_token: idToken }),
-    testSignIn: (name: string) => startSession("/auth/test-login", { name }),
+    signInWithGoogle: (idToken: string) => signIn("/auth/google", { id_token: idToken }),
+    testSignIn: (name: string) => signIn("/auth/test-login", { name }),
   };
 }
 
