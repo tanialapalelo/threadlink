@@ -1,6 +1,7 @@
 // Command api runs the ThreadLink API.
 //
 //	api               apply migrations, then serve
+//	api stats         print how much ThreadLink is used
 //	api -push-key     print a new VAPID_PRIVATE_KEY for notifications
 //	api -healthcheck  exit 0 if the API on this machine is healthy
 package main
@@ -21,12 +22,14 @@ import (
 	"syscall"
 	"time"
 
+	"threadlink/api/internal/alerts"
 	"threadlink/api/internal/app"
 	"threadlink/api/internal/auth"
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/db"
 	"threadlink/api/internal/previews"
 	"threadlink/api/internal/safehttp"
+	"threadlink/api/internal/stats"
 )
 
 const (
@@ -52,12 +55,23 @@ func main() {
 		return
 	}
 
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	out := slog.NewJSONHandler(os.Stdout, nil)
+	log := slog.New(out)
+	alertsSent := func() {}
 	cfg, err := config.Load(os.Getenv)
 	if err == nil {
-		if *healthcheck {
+		switch {
+		case *healthcheck:
 			err = checkHealth(cfg.Port)
-		} else {
+		case flag.Arg(0) == "stats":
+			err = printStats(cfg.DatabaseURL)
+		case flag.NArg() > 0:
+			err = fmt.Errorf("unknown command %q", flag.Arg(0))
+		default:
+			if cfg.AlertWebhookURL != "" {
+				alerting := alerts.New(out, cfg.AlertWebhookURL, version)
+				log, alertsSent = slog.New(alerting), alerting.Wait
+			}
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
 			err = run(ctx, cfg, log)
@@ -65,6 +79,7 @@ func main() {
 	}
 	if err != nil {
 		log.Error("api stopped", "error", err)
+		alertsSent()
 		os.Exit(1)
 	}
 }
@@ -116,7 +131,11 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	log.Info("api started", "port", cfg.Port, "env", cfg.AppEnv, "version", version,
-		"google_sign_in", google != nil, "test_login", cfg.TestLogin)
+		"google_sign_in", google != nil, "test_login", cfg.TestLogin, "closed", cfg.AllowedEmails != "",
+		"notifications", cfg.PushIdentity != nil, "alerts", cfg.AlertWebhookURL != "")
+	if cfg.AppEnv == "production" && !cfg.TrustProxy {
+		log.Warn("TRUST_PROXY is off: behind a proxy, everyone shares one limit")
+	}
 
 	select {
 	case err := <-failed:
@@ -135,6 +154,21 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	case <-stopCtx.Done(): // a job cut off here is done again after the restart
 	}
 	return nil
+}
+
+func printStats(databaseURL string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+	defer cancel()
+	conn, err := db.Connect(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	s, err := stats.Read(ctx, conn)
+	if err != nil {
+		return err
+	}
+	return s.Print(os.Stdout)
 }
 
 func checkHealth(port string) error {

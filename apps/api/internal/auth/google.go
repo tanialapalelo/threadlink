@@ -12,7 +12,9 @@ import (
 type GoogleClaims struct {
 	Sub   string
 	Email string
-	Name  string
+	// EmailVerified is Google saying that the address is theirs.
+	EmailVerified bool
+	Name          string
 }
 
 // GoogleVerifier checks a Google ID token. It is an interface so tests can
@@ -51,6 +53,7 @@ func (v *googleVerifier) Verify(ctx context.Context, idToken string) (*GoogleCla
 	}
 
 	email, _ := payload.Claims["email"].(string)
+	verified, _ := payload.Claims["email_verified"].(bool)
 	name, _ := payload.Claims["name"].(string)
-	return &GoogleClaims{Sub: payload.Subject, Email: email, Name: name}, nil
+	return &GoogleClaims{Sub: payload.Subject, Email: email, EmailVerified: verified, Name: name}, nil
 }

@@ -32,4 +32,6 @@ If a port is taken: `make dev API_PORT=8081 WEB_PORT=3001`. The database uses po
 | `apps/api` | API: Go. Database changes are in `apps/api/migrations` |
 | `context`, `docs` | Decisions, designs and code standards |
 
+Settings for a server are in [docs/settings.md](docs/settings.md).
+
 The web app sends `/api/*` to the API with the `/api` prefix removed.

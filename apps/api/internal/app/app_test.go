@@ -111,3 +111,24 @@ func TestAClosedSpaceIsReadOnly(t *testing.T) {
 		a.Want(a.Call(method, "/spaces/"+space+fill(route), alya, ""), allowedWhenClosed[key], "")
 	}
 }
+
+func TestLimits(t *testing.T) {
+	a := apitest.New(t)
+	alya, budi := a.SignIn("Alya"), a.SignIn("Budi")
+	const body = `{"links":true,"notes":true,"quiet":false,"quiet_from":"22:00","quiet_until":"07:00","timezone":"UTC"}`
+	for range 120 {
+		a.Want(a.Call("PUT", "/notifications", alya, body), 200, "")
+	}
+	a.Want(a.Call("PUT", "/notifications", alya, body), 429, "too_many_tries")
+	// Reading goes on, and so does the other person.
+	res := a.Want(a.Call("GET", "/notifications", alya, ""), 200, "")
+	a.Want(a.Call("PUT", "/notifications", budi, body), 200, "")
+	if res.Header.Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Errorf("headers: %v", res.Header)
+	}
+
+	for range 58 {
+		a.SignIn("Alya")
+	}
+	a.Want(a.Call("POST", "/auth/test-login", "", `{"name":"Alya"}`), 429, "too_many_tries")
+}

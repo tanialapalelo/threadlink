@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"threadlink/api/internal/notifications"
 )
@@ -22,6 +23,9 @@ type Config struct {
 	// GoogleClientID is the audience a Google ID token must have. Empty only
 	// outside production, and then Google sign-in is off.
 	GoogleClientID string
+	// AllowedEmails closes sign-in to everyone but these addresses, separated
+	// by commas. Empty is open.
+	AllowedEmails string
 	// TestLogin turns on POST /auth/test-login. Never in production.
 	TestLogin bool
 	// TrustProxy makes the API take the client's address from X-Real-IP. Only
@@ -32,17 +36,21 @@ type Config struct {
 	PreviewFixtures bool
 	// PushIdentity signs notifications. Without it none are sent.
 	PushIdentity *notifications.Identity
+	// AlertWebhookURL is told about errors. Without it they are only logged.
+	AlertWebhookURL string
 }
 
 // Load reads the settings through getenv. AppEnv defaults to production, so a
 // forgotten setting is the safe one.
 func Load(getenv func(string) string) (Config, error) {
 	c := Config{
-		Port:           withDefault(getenv("PORT"), "8080"),
-		DatabaseURL:    getenv("DATABASE_URL"),
-		AppEnv:         withDefault(getenv("APP_ENV"), "production"),
-		JWTSigningKey:  getenv("JWT_SIGNING_KEY"),
-		GoogleClientID: getenv("GOOGLE_CLIENT_ID"),
+		Port:            withDefault(getenv("PORT"), "8080"),
+		DatabaseURL:     getenv("DATABASE_URL"),
+		AppEnv:          withDefault(getenv("APP_ENV"), "production"),
+		JWTSigningKey:   getenv("JWT_SIGNING_KEY"),
+		GoogleClientID:  getenv("GOOGLE_CLIENT_ID"),
+		AllowedEmails:   getenv("ALLOWED_EMAILS"),
+		AlertWebhookURL: getenv("ALERT_WEBHOOK_URL"),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
@@ -54,6 +62,10 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if len(c.JWTSigningKey) < MinSigningKeyBytes {
 		return Config{}, fmt.Errorf("JWT_SIGNING_KEY is shorter than %d bytes", MinSigningKeyBytes)
+	}
+	// The address is a secret, so the error leaves it out.
+	if c.AlertWebhookURL != "" && !strings.HasPrefix(c.AlertWebhookURL, "https://") {
+		return Config{}, errors.New("ALERT_WEBHOOK_URL does not start with https://")
 	}
 	production := c.AppEnv == "production"
 	if production && c.GoogleClientID == "" {

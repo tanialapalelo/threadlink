@@ -31,7 +31,7 @@ type Deps struct {
 // or Next.js during development, removes it.
 func New(d Deps) http.Handler {
 	r := chi.NewRouter()
-	r.Use(Recover(d.Log))
+	r.Use(headers, Recover(d.Log))
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "There is nothing at this address.")
 	})
@@ -46,6 +46,15 @@ func New(d Deps) http.Handler {
 		d.Routes(r)
 	}
 	return r
+}
+
+// headers tells browsers to treat every answer as data, never as a page.
+func headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func health(d Deps) http.HandlerFunc {
