@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"threadlink/api/internal/auth"
 	"threadlink/api/internal/server"
 	"threadlink/api/internal/spaces"
@@ -274,19 +272,6 @@ func TestSomeoneWhosePartnerLeftCannotBeMovedSilently(t *testing.T) {
 	a.expect(a.call("GET", "/spaces/"+id, budi, ""), 404, "not_found")
 }
 
-// Replacing a lone space deletes it. Once links exist, a space that holds any
-// must not be replaced, so this fails until replaceable() looks at them.
-func TestReplacingKnowsAboutLinks(t *testing.T) {
-	var exists bool
-	err := testdb.New(t).QueryRowContext(context.Background(), `SELECT to_regclass('public.links') IS NOT NULL`).Scan(&exists)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exists {
-		t.Fatal("there is a links table now: make replaceable() refuse a space with links, test it, and delete this test")
-	}
-}
-
 func TestRename(t *testing.T) {
 	a := newAPI(t, spaces.Options{})
 	alya := a.signIn("Alya")
@@ -301,68 +286,6 @@ func TestRename(t *testing.T) {
 		fmt.Sprintf(`{"name":%q}`, strings.Repeat("é", 61)), `{"name":"a\nb"}`, `{}`, `nope`,
 	} {
 		a.expect(a.call("PATCH", "/spaces/"+id, alya, body), 400, "bad_request")
-	}
-}
-
-// Every route under /spaces/{spaceID} is taken from the router itself, so a
-// route added later is covered without anyone remembering to.
-func TestEverySpaceRouteHidesAndCloses(t *testing.T) {
-	a := newAPI(t, spaces.Options{})
-	alya, outsider := a.signIn("Alya"), a.signIn("Outsider")
-	id, _ := a.create(alya, "")
-	a.create(outsider, "")
-
-	routes, ok := a.handler.(chi.Routes)
-	if !ok {
-		t.Fatal("the handler does not list its routes")
-	}
-	checked := 0
-	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if !strings.Contains(route, "{spaceID}") {
-			return nil
-		}
-		checked++
-		path := func(spaceID string) string {
-			p := strings.ReplaceAll(strings.TrimSuffix(route, "/"), "{spaceID}", spaceID)
-			// Any other parameter gets an ID that names nothing.
-			return regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(p, "00000000-0000-0000-0000-000000000000")
-		}
-		real := a.expect(a.call(method, path(id), outsider, `{}`), 404, "not_found")
-		for _, other := range []string{"00000000-0000-0000-0000-000000000000", "not-an-id"} {
-			if res := a.call(method, path(other), outsider, `{}`); res.raw != real.raw || res.status != 404 {
-				t.Errorf("%s %s: a space that exists answers %q, one that doesn't %d %q", method, route, real.raw, res.status, res.raw)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked < 3 {
-		t.Fatalf("only %d space routes found", checked)
-	}
-
-	a.exec(`UPDATE spaces SET closed_at = now() WHERE id = $1`, id)
-	err = chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if !strings.Contains(route, "{spaceID}") {
-			return nil
-		}
-		path := strings.ReplaceAll(strings.TrimSuffix(route, "/"), "{spaceID}", id)
-		res := a.call(method, path, alya, `{"name":"x"}`)
-		if method == http.MethodGet {
-			a.expect(res, 200, "")
-			return nil
-		}
-		// Deleting your own notes and links, and leaving, will be the
-		// exceptions. List them here when they exist.
-		a.expect(res, 409, "space_closed")
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := a.expect(a.call("GET", "/spaces/"+id, alya, ""), 200, ""); !got.body.Closed || got.body.Invite != nil {
-		t.Fatalf("closed space: %s", got.raw)
 	}
 }
 

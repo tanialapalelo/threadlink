@@ -1,0 +1,103 @@
+package app_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"threadlink/api/internal/apitest"
+)
+
+// The writes a closed space still accepts. Anything else must answer 409.
+var allowedWhenClosed = map[string]int{
+	"DELETE /links/{linkID}/note": 200,
+	"DELETE /links/{linkID}":      204,
+}
+
+// Every route under /spaces/{spaceID} is taken from the router itself, so a
+// route added later is covered without anyone remembering to.
+func spaceRoutes(t *testing.T, a *apitest.API) [][2]string {
+	t.Helper()
+	routes, ok := a.App.Handler.(chi.Routes)
+	if !ok {
+		t.Fatal("the handler does not list its routes")
+	}
+	var found [][2]string
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if rest, inside := strings.CutPrefix(route, "/spaces/{spaceID}"); inside {
+			found = append(found, [2]string{method, strings.TrimSuffix(rest, "/")})
+		} else if strings.Contains(route, "{spaceID}") || strings.HasPrefix(route, "/spaces/") {
+			t.Errorf("%s %s is a space route outside the membership check", method, route)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) < 10 {
+		t.Fatalf("only %d space routes found", len(found))
+	}
+	return found
+}
+
+func fill(route string) string {
+	return strings.NewReplacer("{linkID}", apitest.ID(1)).Replace(route)
+}
+
+func TestEverySpaceRouteHidesFromOutsiders(t *testing.T) {
+	a := apitest.New(t)
+	alya, outsider := a.SignIn("Alya"), a.SignIn("Outsider")
+	space := a.Space(alya)
+	own := a.Space(outsider)
+	a.Send(alya, space, 1, "https://example.com/private", "secret")
+
+	for _, route := range spaceRoutes(t, a) {
+		method, path := route[0], fill(route[1])
+		if strings.Contains(path, "{") {
+			t.Fatalf("%s: tell fill() about this parameter", path)
+		}
+		real := a.Want(a.Call(method, "/spaces/"+space+path, outsider, `{}`), 404, "not_found")
+		for _, other := range []string{"00000000-0000-0000-0000-000000000000", "not-an-id"} {
+			if res := a.Call(method, "/spaces/"+other+path, outsider, `{}`); res.Raw != real.Raw || res.Status != 404 {
+				t.Errorf("%s %s: a space that exists answers %q, one that doesn't %d %q", method, path, real.Raw, res.Status, res.Raw)
+			}
+		}
+		// Through their own space, somebody else's link is not there either.
+		if strings.Contains(route[1], "{linkID}") {
+			a.Want(a.Call(method, "/spaces/"+own+path, outsider, `{"text":"x"}`), 404, "not_found")
+		}
+		a.Want(a.Call(method, "/spaces/"+space+path, "", `{}`), 401, "signed_out")
+	}
+	// Nothing of that changed the link.
+	if res := a.Want(a.Call("GET", "/spaces/"+space+"/links/"+apitest.ID(1), alya, ""), 200, ""); !strings.Contains(res.Raw, "secret") {
+		t.Fatalf("got %s", res.Raw)
+	}
+}
+
+func TestAClosedSpaceIsReadOnly(t *testing.T) {
+	a := apitest.New(t)
+	alya := a.SignIn("Alya")
+	space := a.Space(alya)
+	a.Send(alya, space, 1, "https://example.com/", "note")
+	a.Exec(`UPDATE spaces SET closed_at = now() WHERE id = $1`, space)
+
+	routes := spaceRoutes(t, a)
+	for _, route := range routes {
+		method, path := route[0], "/spaces/"+space+fill(route[1])
+		if _, allowed := allowedWhenClosed[method+" "+route[1]]; allowed {
+			continue
+		}
+		res := a.Call(method, path, alya, `{"name":"x","text":"x"}`)
+		if method == http.MethodGet {
+			a.Want(res, 200, "")
+		} else {
+			a.Want(res, 409, "space_closed")
+		}
+	}
+	for _, key := range []string{"DELETE /links/{linkID}/note", "DELETE /links/{linkID}"} {
+		method, route, _ := strings.Cut(key, " ")
+		a.Want(a.Call(method, "/spaces/"+space+fill(route), alya, ""), allowedWhenClosed[key], "")
+	}
+}

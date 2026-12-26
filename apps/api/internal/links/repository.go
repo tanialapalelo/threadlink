@@ -1,0 +1,186 @@
+package links
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"threadlink/api/internal/db"
+	"threadlink/api/internal/previews"
+)
+
+type touchFunc func(ctx context.Context, q db.Querier, spaceID string) error
+
+// repository holds the SQL for links and what is on them. Every query about a
+// link also names the space, so a link of another space is never found.
+type repository struct {
+	db db.Querier
+}
+
+// Unseen for person $2: sent to them, and not opened yet.
+const unseen = `(l.sender_id <> $2 AND NOT EXISTS (SELECT 1 FROM link_views v WHERE v.link_id = l.id AND v.user_id = $2))`
+
+const linkColumns = `l.id, l.url, l.title, l.thumbnail_url, l.domain, l.type, l.preview_pending, l.sender_id = $2, ` + unseen + `, l.created_at`
+
+func (r repository) changedAt(ctx context.Context, spaceID string) (time.Time, error) {
+	var at time.Time
+	if err := r.db.QueryRowContext(ctx, `SELECT changed_at FROM spaces WHERE id = $1`, spaceID).Scan(&at); err != nil {
+		return time.Time{}, fmt.Errorf("read when the space changed: %w", err)
+	}
+	return at, nil
+}
+
+func (r repository) list(ctx context.Context, spaceID, userID string, f Filter, after *cursor, limit int) ([]Link, error) {
+	var afterAt, afterID any
+	if after != nil {
+		afterAt, afterID = after.at, after.id
+	}
+	return r.query(ctx, userID,
+		`SELECT `+linkColumns+` FROM links l
+		 WHERE l.space_id = $1
+		   AND (NOT $3::boolean OR `+unseen+`)
+		   AND ($4::timestamptz IS NULL OR (l.created_at, l.id) < ($4, $5::uuid))
+		 ORDER BY l.created_at DESC, l.id DESC LIMIT $6`,
+		spaceID, userID, f.Unseen, afterAt, afterID, limit)
+}
+
+func (r repository) get(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+	links, err := r.query(ctx, userID,
+		`SELECT `+linkColumns+` FROM links l WHERE l.space_id = $1 AND l.id = $3`, spaceID, userID, linkID)
+	if err != nil {
+		return Link{}, err
+	}
+	if len(links) == 0 {
+		return Link{}, ErrNotFound
+	}
+	return links[0], nil
+}
+
+// query reads links, then what is on them.
+func (r repository) query(ctx context.Context, userID, query string, args ...any) ([]Link, error) {
+	links := []Link{}
+	err := r.each(ctx, "read links", func(rows *sql.Rows) error {
+		l := Link{Notes: []Note{}}
+		err := rows.Scan(&l.ID, &l.URL, &l.Title, &l.ThumbnailURL, &l.Domain, &l.Type, &l.PreviewPending, &l.Mine, &l.Unseen, &l.CreatedAt)
+		links = append(links, l)
+		return err
+	}, query, args...)
+	if err != nil || len(links) == 0 {
+		return links, err
+	}
+
+	ids := make([]string, len(links))
+	byID := map[string]*Link{}
+	for i := range links {
+		ids[i] = links[i].ID
+		byID[links[i].ID] = &links[i]
+	}
+	err = r.each(ctx, "read notes", func(rows *sql.Rows) error {
+		var id string
+		var n Note
+		if err := rows.Scan(&id, &n.Mine, &n.Text); err != nil {
+			return err
+		}
+		byID[id].Notes = append(byID[id].Notes, n)
+		return nil
+	}, `SELECT n.link_id, n.author_id = $2, n.text FROM notes n JOIN links l ON l.id = n.link_id
+	    WHERE n.link_id = ANY($1::uuid[]) ORDER BY n.author_id = l.sender_id DESC`, ids, userID)
+	return links, err
+}
+
+// each calls scan for every row.
+func (r repository) each(ctx context.Context, doing string, scan func(*sql.Rows) error, query string, args ...any) error {
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return fmt.Errorf("%s: %w", doing, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	return nil
+}
+
+func (r repository) countUnseen(ctx context.Context, spaceID, userID string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM links l WHERE l.space_id = $1 AND `+unseen, spaceID, userID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count unseen links: %w", err)
+	}
+	return n, nil
+}
+
+// insert reports false when a link with this ID is there already.
+func (r repository) insert(ctx context.Context, spaceID, userID, id string, p previews.Preview, pending bool) (bool, error) {
+	n, err := r.exec(ctx, "add link",
+		`INSERT INTO links (id, space_id, sender_id, url, title, thumbnail_url, domain, type, preview_pending)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
+		id, spaceID, userID, p.URL, p.Title, p.ThumbnailURL, p.Domain, p.Type, pending)
+	return n == 1, err
+}
+
+func (r repository) delete(ctx context.Context, spaceID, userID, linkID string) error {
+	n, err := r.exec(ctx, "delete link",
+		`DELETE FROM links WHERE id = $1 AND space_id = $2 AND sender_id = $3`, linkID, spaceID, userID)
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (r repository) see(ctx context.Context, spaceID, userID, linkID string) error {
+	_, err := r.exec(ctx, "mark link seen",
+		`INSERT INTO link_views (link_id, user_id)
+		 SELECT id, $3 FROM links WHERE id = $1 AND space_id = $2 ON CONFLICT DO NOTHING`, linkID, spaceID, userID)
+	return err
+}
+
+func (r repository) putNote(ctx context.Context, linkID, userID, text string) error {
+	_, err := r.exec(ctx, "write note",
+		`INSERT INTO notes (link_id, author_id, text) VALUES ($1, $2, $3)
+		 ON CONFLICT (link_id, author_id) DO UPDATE SET text = EXCLUDED.text`, linkID, userID, text)
+	return err
+}
+
+func (r repository) deleteNote(ctx context.Context, linkID, userID string) error {
+	_, err := r.exec(ctx, "delete note", `DELETE FROM notes WHERE link_id = $1 AND author_id = $2`, linkID, userID)
+	return err
+}
+
+func (r repository) address(ctx context.Context, spaceID, linkID string) (string, error) {
+	var address string
+	err := r.db.QueryRowContext(ctx, `SELECT url FROM links WHERE id = $1 AND space_id = $2`, linkID, spaceID).Scan(&address)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("read address: %w", err)
+	}
+	return address, nil
+}
+
+func (r repository) setPreview(ctx context.Context, linkID string, p previews.Preview) error {
+	_, err := r.exec(ctx, "store preview",
+		`UPDATE links SET title = $2, thumbnail_url = $3, type = $4, preview_pending = false WHERE id = $1`,
+		linkID, p.Title, p.ThumbnailURL, p.Type)
+	return err
+}
+
+func (r repository) exec(ctx context.Context, doing, query string, args ...any) (int64, error) {
+	res, err := r.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", doing, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", doing, err)
+	}
+	return n, nil
+}

@@ -1,0 +1,172 @@
+package links
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"threadlink/api/internal/auth"
+	"threadlink/api/internal/server"
+	"threadlink/api/internal/spaces"
+)
+
+const maxBodyBytes = 32 << 10
+
+type handler struct {
+	svc *Service
+	log *slog.Logger
+}
+
+// Routes returns the routes under /spaces/{spaceID}: the ones a closed space
+// refuses to write through, and the ones it always accepts.
+func Routes(svc *Service, log *slog.Logger) (inside, always func(chi.Router)) {
+	h := &handler{svc: svc, log: log}
+	inside = func(r chi.Router) {
+		r.Get("/links", h.list)
+		r.Post("/links", h.add)
+		r.With(h.requireID).Get("/links/{linkID}", h.get)
+		r.With(h.requireID).Put("/links/{linkID}/seen", h.see)
+		r.With(h.requireID).Put("/links/{linkID}/note", h.writeNote)
+	}
+	always = func(r chi.Router) {
+		r.With(h.requireID).Delete("/links/{linkID}", h.delete)
+		r.With(h.requireID).Delete("/links/{linkID}/note", h.deleteNote)
+	}
+	return inside, always
+}
+
+// requireID answers 404 for anything that cannot be a link's ID.
+func (h *handler) requireID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !spaces.IsID(chi.URLParam(r, "linkID")) {
+			h.fail(w, "read link", ErrNotFound)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func ids(r *http.Request) (spaceID, userID, linkID string) {
+	return chi.URLParam(r, "spaceID"), auth.UserID(r.Context()), chi.URLParam(r, "linkID")
+}
+
+// list answers 304 when nothing in the space changed since the last answer, so
+// the app can ask often.
+func (h *handler) list(w http.ResponseWriter, r *http.Request) {
+	spaceID, userID, _ := ids(r)
+	// Read before the links: a change in between is then found next time.
+	version, err := h.svc.Version(r.Context(), spaceID)
+	if err != nil {
+		h.fail(w, "list links", err)
+		return
+	}
+	tag := `"` + version + `"`
+	w.Header().Set("ETag", tag)
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	q := r.URL.Query()
+	page, err := h.svc.List(r.Context(), spaceID, userID, Filter{
+		Unseen: q.Get("unseen") == "true",
+		Cursor: q.Get("cursor"),
+	})
+	h.answer(w, "list links", http.StatusOK, page, err)
+}
+
+func (h *handler) add(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID   string `json:"id"`
+		URL  string `json:"url"`
+		Note string `json:"note"`
+	}
+	if !decode(w, r, &req) {
+		h.fail(w, "add link", ErrBadInput)
+		return
+	}
+	spaceID, userID, _ := ids(r)
+	link, err := h.svc.Add(r.Context(), spaceID, userID, NewLink{ID: req.ID, URL: req.URL, Note: req.Note})
+	h.answer(w, "add link", http.StatusCreated, link, err)
+}
+
+func (h *handler) get(w http.ResponseWriter, r *http.Request) {
+	h.withLink(w, r, "read link", h.svc.Get)
+}
+
+func (h *handler) deleteNote(w http.ResponseWriter, r *http.Request) {
+	h.withLink(w, r, "delete note", h.svc.DeleteNote)
+}
+
+func (h *handler) writeNote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text *string `json:"text"`
+	}
+	if !decode(w, r, &req) || req.Text == nil {
+		h.fail(w, "write note", ErrBadInput)
+		return
+	}
+	h.withLink(w, r, "write note", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+		return h.svc.WriteNote(ctx, spaceID, userID, linkID, *req.Text)
+	})
+}
+
+func (h *handler) see(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, "mark link seen", h.svc.See)
+}
+
+func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, "delete link", h.svc.Delete)
+}
+
+func (h *handler) withLink(w http.ResponseWriter, r *http.Request, doing string,
+	do func(ctx context.Context, spaceID, userID, linkID string) (Link, error),
+) {
+	spaceID, userID, linkID := ids(r)
+	link, err := do(r.Context(), spaceID, userID, linkID)
+	h.answer(w, doing, http.StatusOK, link, err)
+}
+
+func (h *handler) done(w http.ResponseWriter, r *http.Request, doing string,
+	do func(ctx context.Context, spaceID, userID, linkID string) error,
+) {
+	spaceID, userID, linkID := ids(r)
+	if err := do(r.Context(), spaceID, userID, linkID); err != nil {
+		h.fail(w, doing, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) answer(w http.ResponseWriter, doing string, status int, body any, err error) {
+	if err != nil {
+		h.fail(w, doing, err)
+		return
+	}
+	server.WriteJSON(w, status, body)
+}
+
+func (h *handler) fail(w http.ResponseWriter, doing string, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		spaces.Fail(w, h.log, doing, spaces.ErrNotFound) // the same answer as for an outsider
+	case errors.Is(err, ErrBadURL):
+		server.WriteError(w, http.StatusBadRequest, "bad_url", "This is not a web address.")
+	case errors.Is(err, ErrBadNote):
+		server.WriteError(w, http.StatusBadRequest, "note_too_long", "A note can have 1,000 characters.")
+	case errors.Is(err, ErrTakenID):
+		server.WriteError(w, http.StatusConflict, "id_taken", "Another link has this ID.")
+	case errors.Is(err, ErrBadInput):
+		server.WriteError(w, http.StatusBadRequest, "bad_request", "The request is missing something or is not valid.")
+	default:
+		spaces.Fail(w, h.log, doing, err)
+	}
+}
+
+// decode reads a small JSON body into v and reports whether it could.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(v) == nil
+}

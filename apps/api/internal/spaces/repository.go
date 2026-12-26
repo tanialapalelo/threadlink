@@ -139,7 +139,7 @@ func (r repository) deleteSpace(ctx context.Context, spaceID string) error {
 // rename changes the name of an open space and reports whether it did.
 func (r repository) rename(ctx context.Context, spaceID, name string) (bool, error) {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE spaces SET name = NULLIF($2, ''), changed_at = now() WHERE id = $1 AND closed_at IS NULL`,
+		`UPDATE spaces SET name = NULLIF($2, ''), changed_at = clock_timestamp() WHERE id = $1 AND closed_at IS NULL`,
 		spaceID, name)
 	if err != nil {
 		return false, fmt.Errorf("rename space: %w", err)
@@ -153,10 +153,43 @@ func (r repository) rename(ctx context.Context, spaceID, name string) (bool, err
 
 // touch records that something in the space changed.
 func (r repository) touch(ctx context.Context, spaceID string) error {
-	if _, err := r.db.ExecContext(ctx, `UPDATE spaces SET changed_at = now() WHERE id = $1`, spaceID); err != nil {
+	return TouchClosed(ctx, r.db, spaceID)
+}
+
+// Touch records that something in the space changes, and refuses if the space
+// is closed or gone. Call it first in the transaction of every write: it also
+// makes the write and closing the space wait for each other.
+func Touch(ctx context.Context, q db.Querier, spaceID string) error {
+	var closed bool
+	err := q.QueryRowContext(ctx,
+		`UPDATE spaces SET changed_at = clock_timestamp() WHERE id = $1 RETURNING closed_at IS NOT NULL`, spaceID).Scan(&closed)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNotFound
+	case err != nil:
 		return fmt.Errorf("mark space changed: %w", err)
+	case closed:
+		return ErrClosed
 	}
 	return nil
+}
+
+// TouchClosed is Touch for the writes that a closed space still accepts.
+func TouchClosed(ctx context.Context, q db.Querier, spaceID string) error {
+	err := Touch(ctx, q, spaceID)
+	if errors.Is(err, ErrClosed) {
+		return nil
+	}
+	return err
+}
+
+// hasLinks reports whether the space holds any link.
+func (r repository) hasLinks(ctx context.Context, spaceID string) (bool, error) {
+	var has bool
+	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM links WHERE space_id = $1)`, spaceID).Scan(&has); err != nil {
+		return false, fmt.Errorf("look for links: %w", err)
+	}
+	return has, nil
 }
 
 // space reads a space as userID sees it.
@@ -172,7 +205,7 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT u.name, u.id = $2, m.joined_at FROM space_members m JOIN users u ON u.id = m.user_id
+		`SELECT u.name, u.id = $2, m.slot, m.joined_at FROM space_members m JOIN users u ON u.id = m.user_id
 		 WHERE m.space_id = $1 AND m.left_at IS NULL ORDER BY m.slot`, spaceID, userID)
 	if err != nil {
 		return Space{}, fmt.Errorf("read members: %w", err)
@@ -180,7 +213,7 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.Name, &m.You, &m.JoinedAt); err != nil {
+		if err := rows.Scan(&m.Name, &m.You, &m.Slot, &m.JoinedAt); err != nil {
 			return Space{}, fmt.Errorf("read member: %w", err)
 		}
 		s.Members = append(s.Members, m)
