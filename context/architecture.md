@@ -30,6 +30,7 @@ Changed 2026-12-22: `docs/superpowers/specs/2026-12-22-launch-design.md` is the 
 
 - PostgreSQL is the single source of truth: pairs, pair members, links (with fetched metadata), sender/receiver notes, tags, tag-to-link associations, bookmarks, notification preferences. No client-side-only state that isn't a cache of this data.
 - Realtime: feed updates are read via polling (see Stack table above), not pushed by the database.
+- Added 2026-12-26: links that could not be sent wait in the browser's localStorage, per person and space, until they are sent, removed or the person logs out. Nothing else personal is stored there.
 - No file storage layer in MVP: link thumbnails are hotlinked from the source's Open Graph image URL, not re-hosted.
 
 ## Auth and access model
@@ -50,6 +51,7 @@ Changed 2026-12-22: the server's existing reverse proxy replaces Caddy. Details 
 - **Cookies:** the refresh cookie is host-only (no `Domain`), with `Path=/api/auth`. `SameSite=Strict` treats sibling subdomains as the same site, so the required custom header is not optional.
 - **Images:** built in GitHub Actions and tagged with the commit. The server only pulls them. Deploys are started by hand.
 - **Migrations:** applied by the API when it starts, under a database lock. They only add things, so the previous image keeps working after a rollback.
+- **Web headers:** set by Next.js, not by nginx. `apps/web/proxy.ts` makes a content security policy with a new nonce for each page, so a proxy or CDN must never cache pages (added 2026-12-26).
 - **Backups:** stored outside the server, with a tested restore, before testers store anything.
 - **Previews and Docker networks:** the block list in Invariant 10 must cover Docker's own ranges (for example `172.16.0.0/12`), or a preview could reach Postgres. This needs a test.
 
@@ -62,7 +64,7 @@ Changed 2026-12-22: tickets are built by the software factory described in secti
 Rules this codebase must never violate:
 
 1. A space never has more than two members, and the database enforces it: each member holds slot 1 or 2, one person per slot (changed 2026-12-22). Group spaces are out of scope.
-2. The web app has full write parity with mobile (pair creation/invite, manual link paste, sender/receiver notes, tags, bookmarks), decided 2026-07-08, deviating from the original PRD-specified read-only web scope. The only capability web cannot replicate is native OS share-sheet handoff, since browsers have no equivalent; web sharing is manual-paste only. Every API handler must therefore treat mobile and web clients identically for authorization purposes (see Invariant 8); nothing may gate a write action on client platform. The security design for this expanded write surface (CSRF protection, browser session/token handling), decided 2026-07-09 in `docs/superpowers/specs/2026-07-09-web-write-auth-csrf-session-design.md`, must be implemented before any web write endpoint ships: `/auth/refresh` and `/auth/logout` are the only endpoints that rely on the refresh-token cookie and require the `SameSite=Strict` + required-custom-header CSRF defense described there; all other write endpoints authenticate via `Authorization: Bearer` and are already outside CSRF's threat model.
+2. The web app has full write parity with mobile (pair creation/invite, manual link paste, sender/receiver notes, tags, bookmarks), decided 2026-07-08, deviating from the original PRD-specified read-only web scope. The only capability web cannot replicate is native OS share-sheet handoff, since browsers have no equivalent; web sharing was manual-paste only (changed 2026-12-26: the installed web app is in the Share menu on Android, see Invariant 7; an iPhone needs a Shortcut). Every API handler must therefore treat mobile and web clients identically for authorization purposes (see Invariant 8); nothing may gate a write action on client platform. The security design for this expanded write surface (CSRF protection, browser session/token handling), decided 2026-07-09 in `docs/superpowers/specs/2026-07-09-web-write-auth-csrf-session-design.md`, must be implemented before any web write endpoint ships: `/auth/refresh` and `/auth/logout` are the only endpoints that rely on the refresh-token cookie and require the `SameSite=Strict` + required-custom-header CSRF defense described there; all other write endpoints authenticate via `Authorization: Bearer` and are already outside CSRF's threat model.
 3. No in-app media playback. Opening a link always hands off to the native app or system browser; ThreadLink never embeds a video/audio player.
 4. No billing code until a billing spec is approved (changed 2026-12-22). The launch is free.
 5. Link metadata fetch failures must degrade gracefully. If the Open Graph scrape fails, fall back to showing the URL's domain and favicon; never render a broken or empty card.
