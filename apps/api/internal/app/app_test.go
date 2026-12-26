@@ -14,6 +14,7 @@ import (
 var allowedWhenClosed = map[string]int{
 	"DELETE /links/{linkID}/note": 200,
 	"DELETE /links/{linkID}":      204,
+	"POST /leave":                 204,
 }
 
 // Every route under /spaces/{spaceID} is taken from the router itself, so a
@@ -105,7 +106,7 @@ func TestAClosedSpaceIsReadOnly(t *testing.T) {
 			a.Want(res, 409, "space_closed")
 		}
 	}
-	for _, key := range []string{"DELETE /links/{linkID}/note", "DELETE /links/{linkID}"} {
+	for _, key := range []string{"DELETE /links/{linkID}/note", "DELETE /links/{linkID}", "POST /leave"} {
 		method, route, _ := strings.Cut(key, " ")
 		a.Want(a.Call(method, "/spaces/"+space+fill(route), alya, ""), allowedWhenClosed[key], "")
 	}

@@ -222,6 +222,19 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 		return Space{}, fmt.Errorf("read members: %w", err)
 	}
 
+	if s.Closed {
+		// The left join keeps the row when that person deleted their account.
+		var left Left
+		err := r.db.QueryRowContext(ctx,
+			`SELECT COALESCE(u.name, ''), s.closed_at FROM spaces s
+			 LEFT JOIN space_members m ON m.space_id = s.id AND m.left_at IS NOT NULL
+			 LEFT JOIN users u ON u.id = m.user_id
+			 WHERE s.id = $1 LIMIT 1`, spaceID).Scan(&left.Name, &left.At)
+		if err != nil {
+			return Space{}, fmt.Errorf("read who left: %w", err)
+		}
+		s.Left = &left
+	}
 	if s.Closed || len(s.Members) >= maxMembers {
 		return s, nil
 	}
@@ -304,4 +317,74 @@ func (r repository) preview(ctx context.Context, code string) (inviter string, s
 		return "", nil, fmt.Errorf("look up invite: %w", err)
 	}
 	return inviter, spaceName, nil
+}
+
+// leave reports false if the person was not in the space.
+func (r repository) leave(ctx context.Context, spaceID, userID string) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE space_members SET left_at = now() WHERE space_id = $1 AND user_id = $2 AND left_at IS NULL`, spaceID, userID)
+	if err != nil {
+		return false, fmt.Errorf("leave space: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("leave space: %w", err)
+	}
+	return n == 1, nil
+}
+
+func (r repository) isEmpty(ctx context.Context, spaceID string) (bool, error) {
+	var empty bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT NOT EXISTS (SELECT 1 FROM space_members WHERE space_id = $1 AND left_at IS NULL)`, spaceID).Scan(&empty)
+	if err != nil {
+		return false, fmt.Errorf("count who stays: %w", err)
+	}
+	return empty, nil
+}
+
+func (r repository) close(ctx context.Context, spaceID string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE spaces SET closed_at = COALESCE(closed_at, now()), changed_at = clock_timestamp() WHERE id = $1`, spaceID)
+	if err != nil {
+		return fmt.Errorf("close space: %w", err)
+	}
+	return nil
+}
+
+// everySpace returns the spaces the person is or was in.
+func (r repository) everySpace(ctx context.Context, userID string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT space_id FROM space_members WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("read spaces: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read spaces: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read spaces: %w", err)
+	}
+	return ids, nil
+}
+
+// deleteUser takes everything that refers to the person with it.
+func (r repository) deleteUser(ctx context.Context, userID string) error {
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
+		return fmt.Errorf("delete person: %w", err)
+	}
+	return nil
+}
+
+func (r repository) touchAll(ctx context.Context, spaceIDs []string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE spaces SET changed_at = clock_timestamp() WHERE id = ANY($1::uuid[])`, spaceIDs)
+	if err != nil {
+		return fmt.Errorf("mark spaces changed: %w", err)
+	}
+	return nil
 }
