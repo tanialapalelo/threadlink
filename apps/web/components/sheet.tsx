@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { t } from "@/lib/messages";
 import { Button } from "./button";
 
@@ -96,7 +97,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     if (moved > DRAG_TO_CLOSE_PX) close();
   }
 
-  return (
+  // On the page itself: inside something sticky, the tab bar would cover it.
+  return createPortal(
     <CloseContext.Provider value={close}>
       <div data-testid="scrim" onClick={close} className="fixed inset-0 z-20 bg-scrim" />
       <div
@@ -133,7 +135,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
         </div>
         <div ref={content}>{children}</div>
       </div>
-    </CloseContext.Provider>
+    </CloseContext.Provider>,
+    document.body,
   );
 }
 

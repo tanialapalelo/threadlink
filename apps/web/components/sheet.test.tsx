@@ -104,3 +104,14 @@ test("the close button is 44px and named", async () => {
   await open();
   expect(screen.getByRole("button", { name: "Close" })).toHaveClass("min-h-11", "min-w-11");
 });
+
+test("is on the page itself, so nothing sticky around it can cover it", () => {
+  render(
+    <div className="sticky z-[5]">
+      <Sheet title="Filter" onClose={() => {}}>
+        <p>{"content"}</p>
+      </Sheet>
+    </div>,
+  );
+  expect(screen.getByRole("dialog").parentElement).toBe(document.body);
+});

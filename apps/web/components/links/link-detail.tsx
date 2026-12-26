@@ -25,6 +25,7 @@ import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { otherName } from "@/lib/spaces";
 import { useTags } from "@/lib/use-links";
+import { useMinute } from "@/lib/use-minute";
 import { appName, isWebAddress } from "@/lib/web-address";
 import { longTime } from "@/lib/when";
 import { NOTE_MAX, sendProblem } from "./link-form";
@@ -152,6 +153,7 @@ function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
 
 function SharedBy({ link }: { link: SharedLink }) {
   const { space } = useSpace();
+  useMinute();
   const time = longTime(link.created_at);
   const by = link.mine
     ? t("detail.by.you", { time })

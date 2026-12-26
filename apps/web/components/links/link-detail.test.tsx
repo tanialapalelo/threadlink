@@ -72,7 +72,7 @@ test("the sender’s note comes first, and your own can be written and emptied",
   api.routes[`GET ${at}`] = () => json(200, written);
   fireEvent.submit(screen.getByLabelText("Add your note").closest("form")!);
 
-  expect(await screen.findByText("Yes!")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Notes" })).toHaveTextContent(/Page 12!.*Yes!/);
 
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));

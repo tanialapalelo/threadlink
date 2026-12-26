@@ -7,6 +7,7 @@ import type { Link as SharedLink } from "@/lib/links";
 import { t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { otherName } from "@/lib/spaces";
+import { useMinute } from "@/lib/use-minute";
 import { shortTime } from "@/lib/when";
 import { leftList } from "./list-detail";
 import { Marked } from "./marked";
@@ -25,6 +26,7 @@ type Props = {
 
 export function LinkRow({ link, href, words = [], action }: Props) {
   const { space } = useSpace();
+  useMinute();
   const pathname = usePathname();
   const current = pathname.endsWith(`/${link.id}`);
   // The sender's own words. In a search it can be the other note that matched.

@@ -5,6 +5,7 @@ import { ApiError, isSignedOut } from "@/lib/api";
 import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { onUnsentChange, readUnsent, removeUnsent, resend, resendAll, unsentKey, type Unsent } from "@/lib/unsent";
+import { useMinute } from "@/lib/use-minute";
 import { shortTime } from "@/lib/when";
 import { sendProblem } from "./link-form";
 import { ruleColour } from "./person";
@@ -46,6 +47,7 @@ function UnsentRow({ storageKey, link }: { storageKey: string; link: Unsent }) {
   const { space, refresh } = useSpace();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
+  useMinute();
   const domain = new URL(link.url).hostname.replace(/^www\./, "");
 
   async function tryAgain() {

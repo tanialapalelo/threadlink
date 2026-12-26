@@ -17,8 +17,8 @@ function sourceFiles(dir: string): string[] {
 
 test("no component writes visible text in the markup", () => {
   const root = join(import.meta.dirname, "..");
-  // With = or ; in it, it is code between an arrow and the next element.
-  const literal = />\s*[A-Za-z][^<>{}=;]*</;
+  // Not after an arrow: that is code.
+  const literal = /(?<!=)>\s*[A-Za-z][^<>{}]*</;
   for (const file of [...sourceFiles(join(root, "app")), ...sourceFiles(join(root, "components"))]) {
     expect(readFileSync(file, "utf8"), file).not.toMatch(literal);
   }
