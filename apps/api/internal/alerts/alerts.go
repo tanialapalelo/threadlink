@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -41,10 +42,22 @@ func New(next slog.Handler, url, version string) *Handler {
 
 // Handle writes the record, and alerts if it is an error.
 func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelError {
+	if r.Level >= slog.LevelError && !clientLeft(r) {
 		h.to.alert(r.Message)
 	}
 	return h.Handler.Handle(ctx, r)
+}
+
+// clientLeft reports whether the error is only that somebody closed the page
+// while it was loading. That must not use up the one alert.
+func clientLeft(r slog.Record) bool {
+	left := false
+	r.Attrs(func(a slog.Attr) bool {
+		err, ok := a.Value.Any().(error)
+		left = ok && errors.Is(err, context.Canceled)
+		return !left
+	})
+	return left
 }
 
 // WithAttrs keeps the alerts on for a logger with more fields.

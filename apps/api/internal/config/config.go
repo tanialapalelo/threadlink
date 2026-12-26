@@ -67,6 +67,10 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.AlertWebhookURL != "" && !strings.HasPrefix(c.AlertWebhookURL, "https://") {
 		return Config{}, errors.New("ALERT_WEBHOOK_URL does not start with https://")
 	}
+	// Something is written there, so sign-in was meant to be closed.
+	if c.AllowedEmails != "" && !strings.Contains(c.AllowedEmails, "@") {
+		return Config{}, errors.New("ALLOWED_EMAILS has no email address in it")
+	}
 	production := c.AppEnv == "production"
 	if production && c.GoogleClientID == "" {
 		return Config{}, errors.New("GOOGLE_CLIENT_ID is not set")

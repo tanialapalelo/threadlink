@@ -161,3 +161,14 @@ func TestLoadPushIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRefusesAnEmptyListOfEmails(t *testing.T) {
+	for value, ok := range map[string]bool{"": true, "maya@example.com": true, " , ": false} {
+		if _, err := config.Load(valid(map[string]string{"ALLOWED_EMAILS": value})); (err == nil) != ok {
+			t.Errorf("%q: got %v", value, err)
+		}
+	}
+	if _, err := config.Load(valid(map[string]string{"ALERT_WEBHOOK_URL": "http://hooks.example/secret"})); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("got %v", err)
+	}
+}

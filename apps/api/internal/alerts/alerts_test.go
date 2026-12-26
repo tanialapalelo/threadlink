@@ -1,6 +1,8 @@
 package alerts
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,6 +38,7 @@ func TestAlerts(t *testing.T) {
 	}
 
 	log.Warn("slow")
+	log.Error("closed", "error", fmt.Errorf("read links: %w", context.Canceled))
 	want(0)
 	log.Error("links failed", "error", "secret detail")
 	log.Error("again")
@@ -46,7 +49,7 @@ func TestAlerts(t *testing.T) {
 	now = now.Add(quietFor)
 	log.WithGroup("g").Error("still")
 	want(2)
-	for _, text := range []string{"slow", "secret detail", "again", "still"} {
+	for _, text := range []string{"slow", "closed", "secret detail", "again", "still"} {
 		if !strings.Contains(written.String(), text) {
 			t.Errorf("the log misses %q", text)
 		}

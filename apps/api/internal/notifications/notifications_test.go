@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +36,7 @@ func encode(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 // pushServices stands in for the browsers' push services: it answers by path
 // and remembers what was sent.
 type pushServices struct {
+	mu     sync.Mutex
 	status map[string]int
 	sent   []string
 }
@@ -44,6 +47,8 @@ func (p *pushServices) RoundTrip(r *http.Request) (*http.Response, error) {
 	if len(body) < 100 || strings.Contains(string(body), "Pixar") || !strings.HasPrefix(r.Header.Get("Authorization"), "vapid t=") {
 		return &http.Response{StatusCode: 400, Body: http.NoBody}, nil
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.sent = append(p.sent, r.URL.Path)
 	status := p.status[r.URL.Path]
 	if status == 0 {
@@ -93,9 +98,14 @@ func (f *fixture) exec(query string, args ...any) {
 	}
 }
 
+func (f *fixture) note(author string) {
+	f.t.Helper()
+	f.exec(`INSERT INTO notes (link_id, author_id, text) VALUES ($1, $2, 'hi')`, f.event.LinkID, author)
+}
+
 func (f *fixture) addDevice(user, path string) {
 	f.t.Helper()
-	err := f.svc.AddDevice(context.Background(), user, "https://push.example"+path, encode(newKey(f.t).PublicKey().Bytes()), encode(make([]byte, 16)))
+	err := f.svc.AddDevice(context.Background(), user, "https://fcm.googleapis.com"+path, encode(newKey(f.t).PublicKey().Bytes()), encode(make([]byte, 16)))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -110,6 +120,7 @@ func (f *fixture) notify(e Event) (string, error) {
 		f.t.Fatal(err)
 	}
 	err = f.svc.Notify(context.Background(), payload, false)
+	slices.Sort(f.push.sent) // they go out together
 	return strings.Join(f.push.sent, ","), err
 }
 
@@ -128,6 +139,8 @@ func TestOnlyTheOtherPersonIsTold(t *testing.T) {
 
 	reply := f.event
 	reply.About, reply.ActorID = NewNote, f.ardi
+	f.want(reply, "") // written and taken back at once
+	f.note(f.ardi)
 	f.want(reply, "/maya")
 
 	// Once Ardi has left, nobody writes to him.
@@ -141,6 +154,7 @@ func TestSettingsAreRespected(t *testing.T) {
 	f.addDevice(f.ardi, "/ardi")
 	note := f.event
 	note.About = NewNote
+	f.note(f.maya)
 	set := Settings{Links: false, Notes: true, QuietFrom: "22:00", QuietUntil: "07:00", Timezone: "Asia/Jakarta"}
 	if _, err := f.svc.Change(ctx, f.ardi, set); err != nil {
 		t.Fatal(err)
@@ -185,7 +199,7 @@ func TestDevices(t *testing.T) {
 	f.addDevice(f.ardi, "/old")
 	f.addDevice(f.ardi, "/new")
 	f.push.status["/old"] = 410
-	f.want(f.event, "/old,/new")
+	f.want(f.event, "/new,/old")
 	f.want(f.event, "/new") // the one that is gone was forgotten
 
 	// Tried again only when nobody got it.
@@ -198,17 +212,24 @@ func TestDevices(t *testing.T) {
 		t.Fatalf("one device was reached: %v", err)
 	}
 
+	// A refusal for good is not repeated.
+	f.push.status["/new"], f.push.status["/other"] = 403, 403
+	if _, err := f.notify(f.event); err != nil {
+		t.Fatalf("refused for good: %v", err)
+	}
+	f.push.status["/other"] = 0
+
 	// A browser belongs to whoever signed in last.
 	f.addDevice(f.maya, "/other")
 	f.push.status["/new"] = 0
 	f.want(f.event, "/new")
 
 	// Nobody can remove somebody else's.
-	if err := f.svc.RemoveDevice(context.Background(), f.maya, "https://push.example/new"); err != nil {
+	if err := f.svc.RemoveDevice(context.Background(), f.maya, "https://fcm.googleapis.com/new"); err != nil {
 		t.Fatal(err)
 	}
 	f.want(f.event, "/new")
-	if err := f.svc.RemoveDevice(context.Background(), f.ardi, "https://push.example/new"); err != nil {
+	if err := f.svc.RemoveDevice(context.Background(), f.ardi, "https://fcm.googleapis.com/new"); err != nil {
 		t.Fatal(err)
 	}
 	f.want(f.event, "")
@@ -293,15 +314,16 @@ func TestRoutes(t *testing.T) {
 		return string(b)
 	}
 	for _, bad := range []string{
-		subscription("http://push.example/1", point, auth16), subscription("https://u:p@push.example/1", point, auth16),
-		subscription("https://push.example/\x00", point, auth16), subscription("https://push.example/1", "AAAA", auth16),
-		subscription("https://push.example/1", point, "AAAA"),
+		subscription("http://fcm.googleapis.com/1", point, auth16), subscription("https://u:p@fcm.googleapis.com/1", point, auth16),
+		subscription("https://fcm.googleapis.com/\x00", point, auth16), subscription("https://fcm.googleapis.com/1", "AAAA", auth16),
+		subscription("https://fcm.googleapis.com.evil.example/1", point, auth16), subscription("https://evil.example/1", point, auth16),
+		subscription("https://fcm.googleapis.com/1", point, "AAAA"),
 	} {
 		if status, _ := call(f.ardi, "POST", "/notifications/devices", bad); status != 400 {
 			t.Errorf("%s: got %d", bad, status)
 		}
 	}
-	good := subscription("https://push.example/1", point, auth16)
+	good := subscription("https://fcm.googleapis.com/1", point, auth16)
 	if status, body := call(f.ardi, "POST", "/notifications/devices", good); status != 204 {
 		t.Fatalf("got %d %s", status, body)
 	}
@@ -310,4 +332,16 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("got %d %s", status, body)
 	}
 	f.want(f.event, "")
+}
+
+func TestDevicesThatNobodyIsSignedInOn(t *testing.T) {
+	f := newFixture(t)
+	f.addDevice(f.ardi, "/old")
+	f.addDevice(f.ardi, "/other-key")
+	f.addDevice(f.ardi, "/new")
+	f.exec(`UPDATE push_subscriptions SET confirmed_at = now() - interval '31 days' WHERE endpoint LIKE '%/old'`)
+	f.exec(`UPDATE push_subscriptions SET server_key = 'an older one' WHERE endpoint LIKE '%/other-key'`)
+	f.want(f.event, "/new")
+	f.addDevice(f.ardi, "/old") // the app was opened there again
+	f.want(f.event, "/new,/old")
 }

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
+	"threadlink/api/internal/auth"
 	"threadlink/api/internal/db"
 )
 
@@ -46,18 +48,19 @@ func (r repository) putSettings(ctx context.Context, userID string, s Settings) 
 }
 
 // addDevice also takes the address over from whoever used the browser before.
-func (r repository) addDevice(ctx context.Context, userID string, d device, limit int) error {
+func (r repository) addDevice(ctx context.Context, userID string, d device, serverKey string, limit int) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
-		 SELECT id, $2, $3, $4 FROM users WHERE id = $1
-		 ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, created_at = now()`,
-		userID, d.endpoint, d.p256dh, d.auth)
+		`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, server_key)
+		 SELECT id, $2, $3, $4, $5 FROM users WHERE id = $1
+		 ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+		     server_key = EXCLUDED.server_key, confirmed_at = now()`,
+		userID, d.endpoint, d.p256dh, d.auth, serverKey)
 	if err != nil {
 		return fmt.Errorf("add device: %w", err)
 	}
 	_, err = r.db.ExecContext(ctx,
 		`DELETE FROM push_subscriptions WHERE id IN (
-		     SELECT id FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id OFFSET $2)`, userID, limit)
+		     SELECT id FROM push_subscriptions WHERE user_id = $1 ORDER BY confirmed_at DESC, id OFFSET $2)`, userID, limit)
 	if err != nil {
 		return fmt.Errorf("drop oldest device: %w", err)
 	}
@@ -72,8 +75,11 @@ func (r repository) removeDevice(ctx context.Context, userID, endpoint string) e
 	return nil
 }
 
-func (r repository) devices(ctx context.Context, userID string) ([]device, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1`, userID)
+// devices leaves out the ones that no session can be behind anymore.
+func (r repository) devices(ctx context.Context, userID, serverKey string) ([]device, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT endpoint, p256dh, auth FROM push_subscriptions
+		 WHERE user_id = $1 AND server_key = $2 AND confirmed_at > $3`, userID, serverKey, time.Now().Add(-auth.SessionTTL))
 	if err != nil {
 		return nil, fmt.Errorf("read devices: %w", err)
 	}
@@ -93,7 +99,7 @@ func (r repository) devices(ctx context.Context, userID string) ([]device, error
 }
 
 // recipient is the other person, if both are still in the open space and the
-// link is still there. Otherwise sql.ErrNoRows.
+// link and note are still there. Otherwise sql.ErrNoRows.
 func (r repository) recipient(ctx context.Context, e Event) (recipient, error) {
 	var to recipient
 	err := r.db.QueryRowContext(ctx,
@@ -103,7 +109,9 @@ func (r repository) recipient(ctx context.Context, e Event) (recipient, error) {
 		 JOIN space_members me ON me.space_id = s.id AND me.user_id = $3 AND me.left_at IS NULL
 		 JOIN users actor ON actor.id = me.user_id
 		 JOIN space_members other ON other.space_id = s.id AND other.user_id <> $3 AND other.left_at IS NULL
-		 WHERE l.id = $1 AND l.space_id = $2`, e.LinkID, e.SpaceID, e.ActorID).Scan(&to.userID, &to.actorName, &to.title)
+		 WHERE l.id = $1 AND l.space_id = $2
+		   AND (NOT $4 OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.author_id = $3))`,
+		e.LinkID, e.SpaceID, e.ActorID, e.About == NewNote).Scan(&to.userID, &to.actorName, &to.title)
 	if err != nil {
 		return recipient{}, fmt.Errorf("find who to notify: %w", err)
 	}
