@@ -83,7 +83,7 @@ test("posts Google's ID token with the web client header, then goes to /feed", a
 });
 
 test("a refused Google sign-in shows one sentence and stays", async () => {
-  fetchMock.mockResolvedValue(json(401, { error: { code: "invalid_google_token" } }));
+  fetchMock.mockResolvedValue(json(401, { error: "invalid_google_token" }));
   const google = fakeGoogle();
   render(<SignIn googleClientId="client.example" siteUrl={null} testLogin={false} next="/feed" signedOut={false} />);
   await vi.waitFor(() => expect(google.callback).not.toBeNull());

@@ -17,6 +17,8 @@ beforeEach(() => {
   fetchMock = vi.fn(async (url: string) => {
     if (url === "/api/auth/refresh") return json(200, { access_token: "access" });
     if (url === "/api/auth/logout") return new Response(null, { status: 204 });
+    if (url === "/api/me") return json(200, { name: "Maya", space_id: "s1" });
+    if (url === "/api/spaces/s1") return json(200, { id: "s1", name: null, closed: false, members: [], invite: null });
     return json(200, {});
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -53,8 +55,7 @@ test("Log out on the Pair page ends the session on the server and goes to sign-i
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin"));
-  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-  expect(url).toBe("/api/auth/logout");
+  const [, init] = fetchMock.mock.calls.find(([url]) => url === "/api/auth/logout") as [string, RequestInit];
   expect(init.method).toBe("POST");
   expect(new Headers(init.headers).get("X-ThreadLink-Client")).toBe("web");
 });
@@ -68,4 +69,18 @@ test("a failed log out says so and stays", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Logging out didn’t work. Try again.");
   expect(screen.getByRole("button", { name: "Log out" })).toBeEnabled();
   expect(replace).not.toHaveBeenCalled();
+});
+
+test("the shell sends a person without a space to /welcome", async () => {
+  fetchMock.mockImplementation(async (url: string) =>
+    url === "/api/auth/refresh" ? json(200, { access_token: "access" }) : json(200, { name: "Maya", space_id: null }),
+  );
+  render(
+    <ShellLayout>
+      <p>page</p>
+    </ShellLayout>,
+  );
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
+  expect(screen.queryByText("page")).not.toBeInTheDocument();
 });

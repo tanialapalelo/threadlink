@@ -32,7 +32,7 @@ test("goes to /feed when signed in, and shows nothing itself", async () => {
 });
 
 test("goes to /signin when signed out", async () => {
-  await renderHome(() => json(401, { error: { code: "session_expired" } }));
+  await renderHome(() => json(401, { error: "session_expired" }));
 
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin"));
 });

@@ -49,8 +49,9 @@ type Space struct {
 
 // Member is one of the people in a space.
 type Member struct {
-	Name string `json:"name"`
-	You  bool   `json:"you"`
+	Name     string    `json:"name"`
+	You      bool      `json:"you"`
+	JoinedAt time.Time `json:"joined_at"`
 }
 
 // Invite is the code that lets the second person join.

@@ -172,7 +172,7 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT u.name, u.id = $2 FROM space_members m JOIN users u ON u.id = m.user_id
+		`SELECT u.name, u.id = $2, m.joined_at FROM space_members m JOIN users u ON u.id = m.user_id
 		 WHERE m.space_id = $1 AND m.left_at IS NULL ORDER BY m.slot`, spaceID, userID)
 	if err != nil {
 		return Space{}, fmt.Errorf("read members: %w", err)
@@ -180,7 +180,7 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.Name, &m.You); err != nil {
+		if err := rows.Scan(&m.Name, &m.You, &m.JoinedAt); err != nil {
 			return Space{}, fmt.Errorf("read member: %w", err)
 		}
 		s.Members = append(s.Members, m)

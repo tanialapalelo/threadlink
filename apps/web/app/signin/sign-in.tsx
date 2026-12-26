@@ -1,13 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Banner } from "@/components/banner";
-import { Button } from "@/components/button";
-import { TextField } from "@/components/text-field";
-import { api } from "@/lib/api";
-import { loadGoogleIdentity } from "@/lib/google";
-import { t, type MessageKey } from "@/lib/messages";
+import { LegalLinks } from "@/components/legal-links";
+import { SignInButtons } from "@/components/sign-in-buttons";
+import { t } from "@/lib/messages";
 
 type Props = {
   googleClientId: string | null;
@@ -20,56 +17,6 @@ type Props = {
 
 export function SignIn({ googleClientId, siteUrl, testLogin, next, signedOut }: Props) {
   const router = useRouter();
-  const googleButton = useRef<HTMLDivElement>(null);
-  const [problem, setProblem] = useState<MessageKey | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [name, setName] = useState("");
-
-  useEffect(() => {
-    if (!googleClientId) return;
-    let cancelled = false;
-    loadGoogleIdentity().then(
-      (google) => {
-        if (cancelled || !googleButton.current) return;
-        google.initialize({
-          client_id: googleClientId,
-          callback: ({ credential }) => {
-            setProblem(null);
-            api.signInWithGoogle(credential).then(
-              () => router.replace(next),
-              () => setProblem("signin.failed"),
-            );
-          },
-        });
-        google.renderButton(googleButton.current, {
-          theme: "filled_black",
-          text: "continue_with",
-          size: "large",
-          shape: "rectangular",
-          width: Math.min(googleButton.current.clientWidth || 400, 400),
-        });
-      },
-      () => {
-        if (!cancelled) setProblem("signin.google.unavailable");
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [googleClientId, next, router]);
-
-  async function signInForTest(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.testSignIn(name);
-      router.replace(next);
-    } catch {
-      setProblem("signin.failed");
-      setBusy(false);
-    }
-  }
 
   return (
     <>
@@ -80,43 +27,8 @@ export function SignIn({ googleClientId, siteUrl, testLogin, next, signedOut }: 
         <p className="mt-2 text-body text-muted">{t("signin.body")}</p>
 
         <div className="mt-auto flex flex-col gap-3 pt-10">
-          {googleClientId ? (
-            <div ref={googleButton} className="min-h-11" />
-          ) : (
-            <p className="text-body text-muted">{t("signin.google.off")}</p>
-          )}
-
-          {testLogin && (
-            <form onSubmit={signInForTest} className="flex flex-col gap-3">
-              <TextField
-                label={t("signin.test.label")}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoComplete="off"
-                required
-              />
-              <Button type="submit" variant="secondary" disabled={busy}>
-                {t("signin.test.submit")}
-              </Button>
-            </form>
-          )}
-
-          {problem && (
-            <p role="alert" className="text-body">
-              {t(problem)}
-            </p>
-          )}
-
-          {siteUrl && (
-            <p className="flex gap-4 text-caption text-muted">
-              <a href={`${siteUrl}/privacy`} className="underline focus-visible:outline-2 focus-visible:outline-ink">
-                {t("signin.privacy")}
-              </a>
-              <a href={`${siteUrl}/terms`} className="underline focus-visible:outline-2 focus-visible:outline-ink">
-                {t("signin.terms")}
-              </a>
-            </p>
-          )}
+          <SignInButtons googleClientId={googleClientId} testLogin={testLogin} onSignedIn={() => router.replace(next)} />
+          <LegalLinks siteUrl={siteUrl} />
         </div>
       </main>
     </>
