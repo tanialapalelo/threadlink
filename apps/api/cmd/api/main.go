@@ -1,11 +1,15 @@
 // Command api runs the ThreadLink API.
 //
 //	api               apply migrations, then serve
+//	api -push-key     print a new VAPID_PRIVATE_KEY for notifications
 //	api -healthcheck  exit 0 if the API on this machine is healthy
 package main
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,7 +39,18 @@ var version = "dev"
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "ask the running API if it is healthy")
+	pushKey := flag.Bool("push-key", false, "print a new VAPID_PRIVATE_KEY for notifications")
 	flag.Parse()
+
+	if *pushKey {
+		private, err := ecdh.P256().GenerateKey(rand.Reader)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(base64.RawURLEncoding.EncodeToString(private.Bytes()))
+		return
+	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg, err := config.Load(os.Getenv)
@@ -73,11 +88,12 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if cfg.GoogleClientID != "" {
 		google = auth.NewGoogleVerifier(cfg.GoogleClientID)
 	}
-	fetcher := previews.NewWebFetcher(safehttp.NewClient())
+	outside := safehttp.NewClient()
+	fetcher := previews.NewWebFetcher(outside)
 	if cfg.PreviewFixtures {
 		fetcher = previews.NewFixtures()
 	}
-	api := app.New(conn, cfg, app.Outside{Google: google, Previews: fetcher}, version, log)
+	api := app.New(conn, cfg, app.Outside{Google: google, Previews: fetcher, Push: outside}, version, log)
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("", cfg.Port),

@@ -183,11 +183,17 @@ func (r repository) see(ctx context.Context, spaceID, userID, linkID string) err
 	return err
 }
 
-func (r repository) putNote(ctx context.Context, linkID, userID, text string) error {
-	_, err := r.exec(ctx, "write note",
+// putNote reports whether this is the person's first note on the link.
+func (r repository) putNote(ctx context.Context, linkID, userID, text string) (first bool, err error) {
+	// xmax is 0 only in a row that is new.
+	err = r.db.QueryRowContext(ctx,
 		`INSERT INTO notes (link_id, author_id, text) VALUES ($1, $2, $3)
-		 ON CONFLICT (link_id, author_id) DO UPDATE SET text = EXCLUDED.text`, linkID, userID, text)
-	return err
+		 ON CONFLICT (link_id, author_id) DO UPDATE SET text = EXCLUDED.text RETURNING xmax = 0`,
+		linkID, userID, text).Scan(&first)
+	if err != nil {
+		return false, fmt.Errorf("write note: %w", err)
+	}
+	return first, nil
 }
 
 func (r repository) deleteNote(ctx context.Context, linkID, userID string) error {

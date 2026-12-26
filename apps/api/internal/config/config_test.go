@@ -145,3 +145,19 @@ func TestPreviewMode(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPushIdentity(t *testing.T) {
+	fake := "bG9jYWwtb25seS1mYWtlLXB1c2gta2V5LW5vdHJlYWw" // gitleaks:allow
+	c, err := config.Load(valid(map[string]string{"VAPID_PRIVATE_KEY": fake, "VAPID_SUBJECT": "https://threadlink.example"}))
+	if err != nil || c.PushIdentity == nil {
+		t.Fatalf("got %+v %v", c.PushIdentity, err)
+	}
+	for _, changes := range []map[string]string{
+		{"VAPID_PRIVATE_KEY": fake},
+		{"VAPID_PRIVATE_KEY": "nope", "VAPID_SUBJECT": "https://threadlink.example"},
+	} {
+		if _, err := config.Load(valid(changes)); err == nil || !strings.Contains(err.Error(), "VAPID") {
+			t.Errorf("%v: got %v", changes, err)
+		}
+	}
+}

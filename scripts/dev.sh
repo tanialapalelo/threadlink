@@ -30,10 +30,12 @@ trap 'exit 0' INT TERM
 
 # Fake and public, for this computer only.
 signing_key="${JWT_SIGNING_KEY:-local-only-fake-signing-key-not-secret}" # gitleaks:allow
+push_key="$(printf %s local-only-fake-push-key-notreal | base64)"
 # Test sign-in is on in both, so /signin works without Google. Google sign-in
 # works too when GOOGLE_CLIENT_ID is set in the shell.
 google_client_id="${GOOGLE_CLIENT_ID:-}"
-APP_ENV=development PORT="$API_PORT" JWT_SIGNING_KEY="$signing_key" TEST_LOGIN=true GOOGLE_CLIENT_ID="$google_client_id" apps/api/bin/api &
+APP_ENV=development PORT="$API_PORT" JWT_SIGNING_KEY="$signing_key" TEST_LOGIN=true GOOGLE_CLIENT_ID="$google_client_id" \
+  VAPID_PRIVATE_KEY="$push_key" VAPID_SUBJECT=https://localhost apps/api/bin/api &
 pids+=($!)
 (cd apps/web && TEST_LOGIN=true GOOGLE_CLIENT_ID="$google_client_id" API_INTERNAL_URL="http://localhost:$API_PORT" exec node_modules/.bin/next dev --port "$WEB_PORT") &
 pids+=($!)

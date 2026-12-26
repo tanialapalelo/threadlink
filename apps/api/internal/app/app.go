@@ -13,6 +13,7 @@ import (
 	"threadlink/api/internal/config"
 	"threadlink/api/internal/jobs"
 	"threadlink/api/internal/links"
+	"threadlink/api/internal/notifications"
 	"threadlink/api/internal/previews"
 	"threadlink/api/internal/server"
 	"threadlink/api/internal/spaces"
@@ -22,6 +23,9 @@ import (
 type Outside struct {
 	Google   auth.GoogleVerifier // nil turns Google sign-in off
 	Previews previews.Fetcher
+	// Push reaches the push services. It must be the safe client: browsers
+	// choose the addresses.
+	Push *http.Client
 }
 
 // App is the API: its routes, and the work it does between requests.
@@ -37,6 +41,7 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 	authService := auth.NewService(auth.NewRepository(conn), key, out.Google)
 	previewService := previews.NewService(conn, out.Previews)
 	linkService := links.NewService(conn, previewService)
+	notificationService := notifications.NewService(conn, cfg.PushIdentity, out.Push, log)
 	perPerson := previews.PerPerson()
 	inside, always := links.Routes(linkService, perPerson, log)
 
@@ -49,10 +54,12 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 					TrustProxy: cfg.TrustProxy, Inside: inside, InsideAlways: always,
 				}, log)(r)
 				previews.Routes(previewService, requireUser, perPerson, log)(r)
+				notifications.Routes(notificationService, requireUser, log)(r)
 			},
 		}),
 		Jobs: jobs.NewRunner(conn, map[string]jobs.Handler{
-			links.PreviewJob: linkService.FillPreview,
+			links.PreviewJob:  linkService.FillPreview,
+			notifications.Job: notificationService.Notify,
 		}, log),
 	}
 }

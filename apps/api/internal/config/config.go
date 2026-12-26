@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"fmt"
+
+	"threadlink/api/internal/notifications"
 )
 
 // MinSigningKeyBytes is the shortest JWT_SIGNING_KEY the API accepts.
@@ -28,6 +30,8 @@ type Config struct {
 	// PreviewFixtures answers link previews from a fixed list instead of
 	// asking the sites. For QA and tests only.
 	PreviewFixtures bool
+	// PushIdentity signs notifications. Without it none are sent.
+	PushIdentity *notifications.Identity
 }
 
 // Load reads the settings through getenv. AppEnv defaults to production, so a
@@ -81,6 +85,13 @@ func Load(getenv func(string) string) (Config, error) {
 		c.PreviewFixtures = true
 	default:
 		return Config{}, fmt.Errorf("PREVIEW_MODE is %q, want live or fixtures", v)
+	}
+	if private := getenv("VAPID_PRIVATE_KEY"); private != "" {
+		identity, err := notifications.ParseIdentity(private, getenv("VAPID_SUBJECT"))
+		if err != nil {
+			return Config{}, fmt.Errorf("VAPID_PRIVATE_KEY and VAPID_SUBJECT: %w", err)
+		}
+		c.PushIdentity = identity
 	}
 	return c, nil
 }
