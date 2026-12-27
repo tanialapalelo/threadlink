@@ -1,5 +1,5 @@
-// Package links holds what two people send each other: the links, what each of
-// them wrote about one, and which ones have been seen.
+// Package links holds what people in a space send each other: the links, what
+// they wrote about them, and who has seen which.
 package links
 
 import (
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,42 +34,72 @@ const (
 	maxSearchWords = 10
 	maxSearchRunes = 200
 	maxTags        = 500 // in one space
+	maxNotes       = 200 // on one link
+	recentNotes    = 20
 )
 
 // What can go wrong, apart from the database and the errors of spaces.
 var (
-	ErrNotFound = errors.New("no such link")
-	ErrBadURL   = previews.ErrBadURL
-	ErrBadNote  = errors.New("note is too long")
-	ErrBadInput = errors.New("not valid")
-	ErrTakenID  = errors.New("another link has this ID")
-	ErrBadTag   = errors.New("tag name is not valid")
-	ErrTagTaken = errors.New("there is a tag with this name")
-	ErrManyTags = errors.New("too many tags on one link")
+	ErrNotFound  = errors.New("no such link")
+	ErrBadURL    = previews.ErrBadURL
+	ErrBadNote   = errors.New("note is too long")
+	ErrBadInput  = errors.New("not valid")
+	ErrTakenID   = errors.New("another link has this ID")
+	ErrBadTag    = errors.New("tag name is not valid")
+	ErrTagTaken  = errors.New("there is a tag with this name")
+	ErrManyTags  = errors.New("too many tags on one link")
+	ErrManyNotes = errors.New("too many notes on one link")
 )
 
-// Link is a link as one of the two people sees it.
+// Author is who sent a link or wrote a note. They may have left the space.
+type Author struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Link is a link as one of the people in the space sees it.
 type Link struct {
 	ID             string    `json:"id"`
+	SpaceID        string    `json:"space_id"`
 	URL            string    `json:"url"`
 	Title          string    `json:"title"`
 	ThumbnailURL   string    `json:"thumbnail_url"`
 	Domain         string    `json:"domain"`
 	Type           string    `json:"type"`
 	PreviewPending bool      `json:"preview_pending"`
+	Sender         Author    `json:"sender"`
 	Mine           bool      `json:"mine"`   // sent by the person asking
 	Unseen         bool      `json:"unseen"` // sent to them, and not opened yet
 	CreatedAt      time.Time `json:"created_at"`
-	Notes          []Note    `json:"notes"` // the sender's first
-	Tags           []Tag     `json:"tags"`
-	Saved          bool      `json:"saved"`          // by the person asking
-	SavedByOther   bool      `json:"saved_by_other"` // by the other one
+	// Notes is one note in a list, and all of them for a single link, the
+	// oldest first.
+	Notes     []Note `json:"notes"`
+	NoteCount int    `json:"note_count"`
+	Tags      []Tag  `json:"tags"`
+	Saved     bool   `json:"saved"` // by the person asking
+	// SeenBy is only there for a single link, without its sender.
+	SeenBy []Author `json:"seen_by,omitempty"`
 }
 
-// Note is what one of the two wrote about a link.
+// Note is what somebody wrote about a link.
 type Note struct {
-	Mine bool   `json:"mine"`
-	Text string `json:"text"`
+	ID        string    `json:"id"`
+	Author    Author    `json:"author"`
+	Mine      bool      `json:"mine"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// RecentNote is a note with the link it is on.
+type RecentNote struct {
+	Note
+	Link struct {
+		ID           string `json:"id"`
+		Title        string `json:"title"`
+		Domain       string `json:"domain"`
+		Type         string `json:"type"`
+		ThumbnailURL string `json:"thumbnail_url"`
+	} `json:"link"`
 }
 
 // Page is part of a list, newest first.
@@ -83,16 +114,10 @@ type Page struct {
 	TotalAnywhere *int `json:"total_anywhere,omitempty"`
 }
 
-// Who sent a link, for Filter.
-const (
-	FromMe    = "me"
-	FromOther = "other"
-)
-
 // Filter says which links to list. Empty fields do not filter.
 type Filter struct {
 	Unseen bool
-	From   string // FromMe or FromOther
+	From   string // the ID of who sent it
 	Type   string
 	TagID  string
 	// Search is words that must all be in the title, the domain or a note.
@@ -103,17 +128,12 @@ type Filter struct {
 }
 
 func (f Filter) check() error {
-	switch f.From {
-	case "", FromMe, FromOther:
-	default:
-		return ErrBadInput
-	}
 	switch f.Type {
 	case "", previews.TypeVideo, previews.TypeReel, previews.TypePodcast, previews.TypeArticle, previews.TypeImage, previews.TypeLink:
 	default:
 		return ErrBadInput
 	}
-	if f.TagID != "" && !spaces.IsID(f.TagID) {
+	if (f.TagID != "" && !spaces.IsID(f.TagID)) || (f.From != "" && !spaces.IsID(f.From)) {
 		return ErrBadInput
 	}
 	if strings.ContainsRune(f.Search, 0) || !utf8.ValidString(f.Search) || len(strings.Fields(f.Search)) > maxSearchWords ||
@@ -167,7 +187,8 @@ func (s *Service) Version(ctx context.Context, spaceID string) (string, error) {
 	return strconv.FormatInt(changed.UnixMicro(), 36), err
 }
 
-// List returns one page of the space's links.
+// List returns one page of the links in a space, or in all of the person's
+// spaces if spaceID is empty.
 func (s *Service) List(ctx context.Context, spaceID, userID string, f Filter) (Page, error) {
 	if err := f.check(); err != nil {
 		return Page{}, err
@@ -252,7 +273,7 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 			return err
 		}
 		if note != "" {
-			if _, err := r.putNote(ctx, n.ID, userID, note); err != nil {
+			if _, err := r.addNote(ctx, n.ID, userID, "", note); err != nil {
 				return err
 			}
 		}
@@ -266,7 +287,7 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 		}
 		// The notification has the title in it, so it waits for the preview.
 		if complete {
-			err = tell(ctx, r, notifications.NewLink, spaceID, n.ID, userID)
+			err = notifications.Tell(ctx, r.db, notifications.Event{About: notifications.NewLink, SpaceID: spaceID, LinkID: n.ID, ActorID: userID})
 		} else {
 			err = jobs.Add(ctx, r.db, PreviewJob, previewJob{spaceID, n.ID, userID})
 		}
@@ -279,73 +300,111 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 	return link, err
 }
 
-// Delete removes a link this person sent, with everything on it.
+// Delete removes a link with everything on it. Who sent it can, and the owner
+// of the space.
 func (s *Service) Delete(ctx context.Context, spaceID, userID, linkID string) error {
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.TouchClosed(ctx, r.db, spaceID); err != nil {
+		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
 			return err
 		}
-		return r.delete(ctx, spaceID, userID, linkID)
+		owner, err := spaces.IsOwner(ctx, r.db, spaceID, userID)
+		if err != nil {
+			return err
+		}
+		return r.delete(ctx, spaceID, userID, linkID, owner)
 	})
 }
 
-// See records that this person opened a link. Their own links are never unseen.
+// See records that this person opened a link. For their own it does nothing.
 func (s *Service) See(ctx context.Context, spaceID, userID, linkID string) error {
-	// Without this, opening a link again would tell the other person's app that
+	// Without this, opening a link again would tell everyone's app that
 	// something changed.
 	link, err := s.repo().get(ctx, spaceID, userID, linkID)
-	if err != nil || !link.Unseen {
+	if err != nil || link.Mine || slices.ContainsFunc(link.SeenBy, func(a Author) bool { return a.ID == userID }) {
 		return err
 	}
 	return s.inTx(ctx, func(r repository) error {
 		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
 			return err
 		}
-		return r.see(ctx, spaceID, userID, linkID)
+		return r.see(ctx, userID, linkID)
 	})
 }
 
-// WriteNote stores this person's note on a link. An empty one removes it.
-func (s *Service) WriteNote(ctx context.Context, spaceID, userID, linkID, text string) (Link, error) {
+// RecentNotes returns the last notes in the space, the newest first.
+func (s *Service) RecentNotes(ctx context.Context, spaceID, userID string) ([]RecentNote, error) {
+	return s.repo().recentNotes(ctx, spaceID, userID, recentNotes)
+}
+
+// AddNote writes a note on a link. Sending the same ID again changes nothing.
+func (s *Service) AddNote(ctx context.Context, spaceID, userID, linkID, noteID, text string) (Link, error) {
 	text, err := cleanNote(text)
 	if err != nil {
 		return Link{}, err
 	}
-	return s.changeNote(ctx, spaceID, userID, linkID, text, spaces.Touch)
+	if text == "" || !spaces.IsID(noteID) {
+		return Link{}, ErrBadInput
+	}
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, link Link) error {
+		added, err := r.addNote(ctx, linkID, userID, noteID, text)
+		if err != nil {
+			return err
+		}
+		if !added {
+			if slices.ContainsFunc(link.Notes, func(n Note) bool { return n.Mine && strings.EqualFold(n.ID, noteID) }) {
+				return nil
+			}
+			return ErrTakenID
+		}
+		// After adding: only one note at a time is written in a space.
+		if n, err := r.countNotes(ctx, linkID); err != nil || n > maxNotes {
+			return errors.Join(err, ErrManyNotes)
+		}
+		return notifications.Tell(ctx, r.db, notifications.Event{
+			About: notifications.NewNote, SpaceID: spaceID, LinkID: linkID, NoteID: noteID, ActorID: userID,
+		})
+	})
 }
 
-// DeleteNote removes this person's note. It also works in a closed space.
-func (s *Service) DeleteNote(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
-	return s.changeNote(ctx, spaceID, userID, linkID, "", spaces.TouchClosed)
+// EditNote changes a note of this person. Nobody is told.
+func (s *Service) EditNote(ctx context.Context, spaceID, userID, linkID, noteID, text string) (Link, error) {
+	text, err := cleanNote(text)
+	if err != nil {
+		return Link{}, err
+	}
+	if text == "" {
+		return Link{}, ErrBadInput
+	}
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
+		return r.editNote(ctx, linkID, userID, noteID, text)
+	})
 }
 
-func (s *Service) changeNote(ctx context.Context, spaceID, userID, linkID, text string, touch touchFunc) (Link, error) {
-	return s.change(ctx, spaceID, userID, linkID, touch, func(r repository) error {
-		if text == "" {
-			return r.deleteNote(ctx, linkID, userID)
+// DeleteNote removes a note. Who wrote it can, and the owner of the space.
+func (s *Service) DeleteNote(ctx context.Context, spaceID, userID, linkID, noteID string) (Link, error) {
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
+		owner, err := spaces.IsOwner(ctx, r.db, spaceID, userID)
+		if err != nil {
+			return err
 		}
-		first, err := r.putNote(ctx, linkID, userID, text)
-		if err != nil || !first {
-			return err // correcting a note is no news
-		}
-		return tell(ctx, r, notifications.NewNote, spaceID, linkID, userID)
+		return r.deleteNote(ctx, linkID, userID, noteID, owner)
 	})
 }
 
 // change runs fn on a link of this space, and returns the link after it.
-func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, touch touchFunc, fn func(repository) error) (Link, error) {
+func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, fn func(repository, Link) error) (Link, error) {
 	var link Link
 	err := s.inTx(ctx, func(r repository) error {
-		if err := touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
 			return err
 		}
-		if _, err := r.get(ctx, spaceID, userID, linkID); err != nil {
+		before, err := r.get(ctx, spaceID, userID, linkID)
+		if err != nil {
 			return err
 		}
-		if err := fn(r); err != nil {
+		if err := fn(r, before); err != nil {
 			return err
 		}
-		var err error
 		link, err = r.get(ctx, spaceID, userID, linkID)
 		return err
 	})
@@ -355,12 +414,8 @@ func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, to
 type previewJob struct {
 	SpaceID string `json:"space_id"`
 	LinkID  string `json:"link_id"`
-	// SenderID is who sent it: the other person hears about it afterwards.
+	// SenderID is who sent it: the others hear about it afterwards.
 	SenderID string `json:"sender_id"`
-}
-
-func tell(ctx context.Context, r repository, about notifications.About, spaceID, linkID, actorID string) error {
-	return notifications.Tell(ctx, r.db, notifications.Event{About: about, SpaceID: spaceID, LinkID: linkID, ActorID: actorID})
 }
 
 // FillPreview is the job that finishes a link sent before its preview was
@@ -387,7 +442,7 @@ func (s *Service) FillPreview(ctx context.Context, payload json.RawMessage, last
 	}
 	err = s.storePreview(ctx, job, address, preview)
 	if err != nil && last {
-		// Whatever the page put in there, the other person still gets the link.
+		// Whatever the page put in there, the others still get the link.
 		return s.storePreview(ctx, job, address, previews.Preview{Type: previews.TypeLink})
 	}
 	return err
@@ -395,7 +450,7 @@ func (s *Service) FillPreview(ctx context.Context, payload json.RawMessage, last
 
 func (s *Service) storePreview(ctx context.Context, job previewJob, address string, preview previews.Preview) error {
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.TouchClosed(ctx, r.db, job.SpaceID); errors.Is(err, spaces.ErrNotFound) {
+		if err := spaces.Touch(ctx, r.db, job.SpaceID); errors.Is(err, spaces.ErrNotFound) {
 			return nil
 		} else if err != nil {
 			return err
@@ -404,7 +459,9 @@ func (s *Service) storePreview(ctx context.Context, job previewJob, address stri
 		if err != nil || !stored {
 			return err
 		}
-		return tell(ctx, r, notifications.NewLink, job.SpaceID, job.LinkID, job.SenderID)
+		return notifications.Tell(ctx, r.db, notifications.Event{
+			About: notifications.NewLink, SpaceID: job.SpaceID, LinkID: job.LinkID, ActorID: job.SenderID,
+		})
 	})
 }
 

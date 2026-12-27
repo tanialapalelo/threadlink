@@ -1,5 +1,5 @@
-// Package notifications tells a person about a new link or note from the other
-// one, on the devices where they asked for it.
+// Package notifications tells people about a new link or note in their spaces,
+// on the devices where they asked for it.
 package notifications
 
 import (
@@ -53,10 +53,14 @@ type Event struct {
 	About   About  `json:"about"`
 	SpaceID string `json:"space_id"`
 	LinkID  string `json:"link_id"`
+	NoteID  string `json:"note_id,omitempty"`
 	ActorID string `json:"actor_id"`
+	// ToID is empty in what happened, and set in the job for one person that
+	// is made from it.
+	ToID string `json:"to_id,omitempty"`
 }
 
-// Tell stores a job that notifies the other person. Pass the transaction of
+// Tell stores a job that notifies the people it is for. Pass the transaction of
 // the change itself.
 func Tell(ctx context.Context, q db.Querier, e Event) error {
 	return jobs.Add(ctx, q, Job, e)
@@ -183,8 +187,10 @@ func (s *Service) RemoveDevice(ctx context.Context, userID, endpoint string) err
 	return s.repo().removeDevice(ctx, userID, endpoint)
 }
 
-// Notify is the job that sends an event to the other person's devices.
-// Messages in quiet hours are dropped: the unseen mark covers them.
+// Notify is the job for an event. First it makes a job for each person who
+// should hear about it, so one of them never holds up or repeats another. Such
+// a job sends the message to that person's devices. Messages in quiet hours are
+// dropped: the unseen mark covers them.
 func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) error {
 	if s.from == nil {
 		return nil
@@ -193,14 +199,17 @@ func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) e
 	if err := json.Unmarshal(payload, &e); err != nil {
 		return fmt.Errorf("read event: %w", err)
 	}
+	if e.ToID == "" {
+		return s.fanOut(ctx, e)
+	}
 	to, err := s.repo().recipient(ctx, e)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // alone in the space, or the link is gone
+		return nil // somebody left, or the link is gone
 	}
 	if err != nil {
 		return err
 	}
-	settings, err := s.repo().settings(ctx, to.userID)
+	settings, err := s.repo().settings(ctx, e.ToID)
 	if errors.Is(err, ErrNoUser) {
 		return nil
 	}
@@ -210,7 +219,7 @@ func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) e
 	if (e.About == NewLink && !settings.Links) || (e.About == NewNote && !settings.Notes) || settings.isQuiet(s.now()) {
 		return nil
 	}
-	devices, err := s.repo().devices(ctx, to.userID, s.from.public)
+	devices, err := s.repo().devices(ctx, e.ToID, s.from.public)
 	if err != nil {
 		return err
 	}
@@ -227,7 +236,7 @@ func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) e
 	later := 0
 	for i, err := range errs {
 		if errors.Is(err, errGone) {
-			err = s.repo().removeDevice(ctx, to.userID, devices[i].endpoint)
+			err = s.repo().removeDevice(ctx, e.ToID, devices[i].endpoint)
 		}
 		if err != nil {
 			s.log.Warn("notification not sent", "error", err)
@@ -240,6 +249,28 @@ func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) e
 	// none does.
 	if later > 0 && later == len(devices) {
 		return errLater
+	}
+	return nil
+}
+
+func (s *Service) fanOut(ctx context.Context, e Event) error {
+	people, err := s.repo().audience(ctx, e)
+	if err != nil || len(people) == 0 {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after Commit
+	for _, id := range people {
+		e.ToID = id
+		if err := Tell(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
 }
@@ -262,16 +293,16 @@ func (s Settings) isQuiet(at time.Time) bool {
 }
 
 type recipient struct {
-	userID    string
 	actorName string
+	spaceName string
 	title     string // of the link, or its domain
 }
 
 func (r recipient) message(e Event) Message {
 	name, _, _ := strings.Cut(strings.TrimSpace(r.actorName), " ")
-	did := " sent a link"
+	did := " sent a link to "
 	if e.About == NewNote {
-		did = " added a note"
+		did = " added a note in "
 	}
-	return Message{Title: name + did, Body: r.title, Page: "/feed/" + e.LinkID, Tag: string(e.About) + "-" + e.LinkID}
+	return Message{Title: name + did + r.spaceName, Body: r.title, Page: "/spaces/" + e.SpaceID + "/links/" + e.LinkID, Tag: string(e.About) + "-" + e.LinkID}
 }

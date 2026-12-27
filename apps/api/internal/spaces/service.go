@@ -1,5 +1,6 @@
-// Package spaces holds the shared inbox of two people: making one, inviting
-// the other person, and the check that keeps everyone else out.
+// Package spaces holds the shared inboxes of a couple, a family, friends or a
+// team: making one, inviting people, and the check that keeps everyone else
+// out.
 package spaces
 
 import (
@@ -19,68 +20,70 @@ const (
 	// InviteTTL is how long an invite code works.
 	InviteTTL = 7 * 24 * time.Hour
 
-	maxMembers    = 2
+	maxMembers    = 20 // the database holds it too
+	maxSpaces     = 20 // that one person is in
 	maxNameLength = 60
-	codeLength    = 6
+	codeLength    = 8 // one code lets many people in, so it must be hard to guess
 	// Without 0, O, 1, I and L, which people confuse when typing a code.
 	codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 )
 
 // What can go wrong, apart from the database.
 var (
-	ErrNoUser         = errors.New("no such person")
-	ErrNotFound       = errors.New("no such space")
-	ErrClosed         = errors.New("space is closed")
-	ErrFull           = errors.New("space is full")
-	ErrAlreadyInSpace = errors.New("already in a space")
-	ErrInvalidInvite  = errors.New("invite does not work")
-	ErrBadName        = errors.New("name is not valid")
+	ErrNoUser        = errors.New("no such person")
+	ErrNotFound      = errors.New("no such space")
+	ErrFull          = errors.New("space is full")
+	ErrManySpaces    = errors.New("in too many spaces")
+	ErrNotOwner      = errors.New("only the owner can do this")
+	ErrInvalidInvite = errors.New("invite does not work")
+	ErrBadName       = errors.New("name is not valid")
 )
 
 // Space is a space as one of its members sees it.
 type Space struct {
-	ID      string   `json:"id"`
-	Name    *string  `json:"name"`
-	Closed  bool     `json:"closed"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Members starts with the owner.
 	Members []Member `json:"members"`
-	// Invite is set while the second place is free and a code is live.
+	// Invite is set while a code is live.
 	Invite *Invite `json:"invite"`
-	// Left is set once the other person has left, which closes the space.
-	Left *Left `json:"left"`
-}
-
-// Left is the person who is no longer in a closed space.
-type Left struct {
-	Name string    `json:"name"` // empty if they deleted their account
-	At   time.Time `json:"at"`
 }
 
 // Member is one of the people in a space.
 type Member struct {
-	Name string `json:"name"`
-	You  bool   `json:"you"`
-	// Slot is 1 for the person who made the space. It decides their colour.
-	Slot     int       `json:"slot"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	You      bool      `json:"you"`
+	Owner    bool      `json:"owner"`
 	JoinedAt time.Time `json:"joined_at"`
 }
 
-// Invite is the code that lets the second person join.
+// Invite is the code that lets people join until it expires.
 type Invite struct {
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// Person is the signed-in person.
+// Person is the signed-in person, with the spaces they are in.
 type Person struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	SpaceID *string `json:"space_id"`
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Spaces []Summary `json:"spaces"`
+}
+
+// Summary is a space in a list.
+type Summary struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Members int    `json:"members"`
+	Unseen  int    `json:"unseen"` // links this person has not opened yet
 }
 
 // Preview is what someone sees before joining.
 type Preview struct {
-	InviterName string  `json:"inviter_name"`
-	SpaceName   *string `json:"space_name"`
+	InviterName string `json:"inviter_name"` // the owner's first name
+	SpaceName   string `json:"space_name"`
+	Members     int    `json:"members"`
 }
 
 // Service holds the rules for spaces and invites.
@@ -111,21 +114,17 @@ func (s *Service) inTx(ctx context.Context, fn func(repository) error) error {
 	return nil
 }
 
-// Me returns the signed-in person and the space they are in, if any.
+// Me returns the signed-in person and the spaces they are in.
 func (s *Service) Me(ctx context.Context, userID string) (Person, error) {
 	name, err := s.repo().userName(ctx, userID)
 	if err != nil {
 		return Person{}, err
 	}
-	p := Person{ID: userID, Name: name}
-	spaceID, err := s.repo().currentSpace(ctx, userID)
+	mine, err := s.repo().mySpaces(ctx, userID)
 	if err != nil {
 		return Person{}, err
 	}
-	if spaceID != "" {
-		p.SpaceID = &spaceID
-	}
-	return p, nil
+	return Person{ID: userID, Name: name, Spaces: mine}, nil
 }
 
 // Create makes a space with this person in it and a first invite code.
@@ -139,12 +138,8 @@ func (s *Service) Create(ctx context.Context, userID, name string) (Space, error
 		if err := r.lockUser(ctx, userID); err != nil {
 			return err
 		}
-		current, err := r.currentSpace(ctx, userID)
-		if err != nil {
+		if err := roomForAnother(ctx, r, userID); err != nil {
 			return err
-		}
-		if current != "" {
-			return ErrAlreadyInSpace
 		}
 		id, err := r.createSpace(ctx, name, userID)
 		if err != nil {
@@ -162,47 +157,31 @@ func (s *Service) Create(ctx context.Context, userID, name string) (Space, error
 	return space, err
 }
 
+func roomForAnother(ctx context.Context, r repository, userID string) error {
+	n, err := r.countSpaces(ctx, userID)
+	if err == nil && n >= maxSpaces {
+		return ErrManySpaces
+	}
+	return err
+}
+
 // Get returns the space. The caller has checked that userID is a member.
 func (s *Service) Get(ctx context.Context, spaceID, userID string) (Space, error) {
 	return s.repo().space(ctx, spaceID, userID)
 }
 
-// Rename changes the name; an empty one removes it.
+// Rename changes the name. Any member can.
 func (s *Service) Rename(ctx context.Context, spaceID, userID, name string) (Space, error) {
 	name, err := cleanName(name)
 	if err != nil {
 		return Space{}, err
 	}
-	renamed, err := s.repo().rename(ctx, spaceID, name)
-	if err != nil {
-		return Space{}, err
-	}
-	if !renamed {
-		return Space{}, ErrClosed
-	}
-	return s.repo().space(ctx, spaceID, userID)
-}
-
-// NewInvite replaces the space's code.
-func (s *Service) NewInvite(ctx context.Context, spaceID, userID string) (Space, error) {
 	var space Space
-	err := s.inTx(ctx, func(r repository) error {
-		if err := r.lockSpaces(ctx, spaceID); err != nil {
+	err = s.inTx(ctx, func(r repository) error {
+		if err := Touch(ctx, r.db, spaceID); err != nil {
 			return err
 		}
-		closed, members, err := r.counts(ctx, spaceID)
-		switch {
-		case err != nil:
-			return err
-		case closed:
-			return ErrClosed
-		case members >= maxMembers:
-			return ErrFull
-		}
-		if err := newInvite(ctx, r, spaceID); err != nil {
-			return err
-		}
-		if err := r.touch(ctx, spaceID); err != nil {
+		if err := r.rename(ctx, spaceID, name); err != nil {
 			return err
 		}
 		space, err = r.space(ctx, spaceID, userID)
@@ -211,22 +190,82 @@ func (s *Service) NewInvite(ctx context.Context, spaceID, userID string) (Space,
 	return space, err
 }
 
-// Look returns who a live code is from.
+// NewInvite replaces the space's code.
+func (s *Service) NewInvite(ctx context.Context, spaceID, userID string) (Space, error) {
+	return s.asOwner(ctx, spaceID, userID, func(r repository) error {
+		members, err := r.countMembers(ctx, spaceID)
+		if err != nil {
+			return err
+		}
+		if members >= maxMembers {
+			return ErrFull
+		}
+		return newInvite(ctx, r, spaceID)
+	})
+}
+
+// EndInvite turns the code off, so nobody new can join.
+func (s *Service) EndInvite(ctx context.Context, spaceID, userID string) (Space, error) {
+	return s.asOwner(ctx, spaceID, userID, func(r repository) error { return r.dropInvite(ctx, spaceID) })
+}
+
+// Remove takes another person out of the space. What they sent stays. The code
+// ends too: they may still have it.
+func (s *Service) Remove(ctx context.Context, spaceID, userID, memberID string) (Space, error) {
+	if memberID == userID {
+		return Space{}, ErrBadName // that is leaving
+	}
+	return s.asOwner(ctx, spaceID, userID, func(r repository) error {
+		removed, err := r.leave(ctx, spaceID, memberID)
+		if err != nil {
+			return err
+		}
+		if !removed {
+			return ErrNotFound
+		}
+		return r.dropInvite(ctx, spaceID)
+	})
+}
+
+// asOwner runs fn if the person owns the space, and returns the space after it.
+func (s *Service) asOwner(ctx context.Context, spaceID, userID string, fn func(repository) error) (Space, error) {
+	var space Space
+	err := s.inTx(ctx, func(r repository) error {
+		if err := Touch(ctx, r.db, spaceID); err != nil {
+			return err
+		}
+		is, err := IsOwner(ctx, r.db, spaceID, userID)
+		if err != nil {
+			return err
+		}
+		if !is {
+			return ErrNotOwner
+		}
+		if err := fn(r); err != nil {
+			return err
+		}
+		space, err = r.space(ctx, spaceID, userID)
+		return err
+	})
+	return space, err
+}
+
+// Look returns what a live code opens.
 func (s *Service) Look(ctx context.Context, code string) (Preview, error) {
 	code, err := normalizeCode(code)
 	if err != nil {
 		return Preview{}, err
 	}
-	inviter, spaceName, err := s.repo().preview(ctx, code)
+	preview, err := s.repo().preview(ctx, code)
 	if err != nil {
 		return Preview{}, err
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(inviter), " ")
-	return Preview{InviterName: first, SpaceName: spaceName}, nil
+	preview.InviterName, _, _ = strings.Cut(strings.TrimSpace(preview.InviterName), " ")
+	return preview, nil
 }
 
-// Accept puts the person in the space the code is for. A space they are alone
-// in, and have never shared, is deleted to make room.
+// Accept puts the person in the space the code is for. For somebody who is in
+// it already, nothing changes.
 func (s *Service) Accept(ctx context.Context, userID, code string) (Space, error) {
 	code, err := normalizeCode(code)
 	if err != nil {
@@ -241,23 +280,19 @@ func (s *Service) Accept(ctx context.Context, userID, code string) (Space, error
 		if err != nil {
 			return err
 		}
-		own, err := r.currentSpace(ctx, userID)
-		if err != nil {
-			return err
-		}
-		locked := []string{found.spaceID}
-		if own != "" && own != found.spaceID {
-			locked = append(locked, own)
-		}
-		if err := r.lockSpaces(ctx, locked...); err != nil {
+		if err := r.lockSpaces(ctx, found.spaceID); err != nil {
 			return err
 		}
 		// Read again: it may have changed while waiting for the lock.
 		if found, err = r.invite(ctx, code); err != nil {
 			return err
 		}
-		if own != found.spaceID {
-			if err := join(ctx, r, userID, own, code, found); err != nil {
+		in, err := r.isMember(ctx, found.spaceID, userID)
+		if err != nil {
+			return err
+		}
+		if !in {
+			if err := join(ctx, r, userID, found); err != nil {
 				return err
 			}
 		}
@@ -267,57 +302,35 @@ func (s *Service) Accept(ctx context.Context, userID, code string) (Space, error
 	return space, err
 }
 
-func join(ctx context.Context, r repository, userID, own, code string, found invite) error {
-	closed, members, err := r.counts(ctx, found.spaceID)
-	if errors.Is(err, ErrNotFound) || (err == nil && (!found.live || closed || members >= maxMembers)) {
+// join needs the person and the space to be locked.
+func join(ctx context.Context, r repository, userID string, found invite) error {
+	members, err := r.countMembers(ctx, found.spaceID)
+	if errors.Is(err, ErrNotFound) || (err == nil && (!found.live || members >= maxMembers)) {
 		return ErrInvalidInvite
 	}
 	if err != nil {
 		return err
 	}
-	if own != "" {
-		ok, err := replaceable(ctx, r, own)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrAlreadyInSpace
-		}
-		if err := r.deleteSpace(ctx, own); err != nil {
-			return err
-		}
+	if err := roomForAnother(ctx, r, userID); err != nil {
+		return err
 	}
 	if err := r.addMember(ctx, found.spaceID, userID); err != nil {
 		return err
 	}
-	if err := r.useInvite(ctx, code); err != nil {
-		return err
-	}
-	return r.touch(ctx, found.spaceID)
-}
-
-// replaceable reports whether a space can be deleted without losing anything:
-// open, without links, and nobody else was ever in it.
-func replaceable(ctx context.Context, r repository, spaceID string) (bool, error) {
-	closed, members, err := r.counts(ctx, spaceID)
-	if err != nil {
-		return false, err
-	}
-	if closed || members != 1 {
-		return false, nil
-	}
-	linked, err := r.hasLinks(ctx, spaceID)
-	return !linked, err
+	return Touch(ctx, r.db, found.spaceID)
 }
 
 func newInvite(ctx context.Context, r repository, spaceID string) error {
+	if err := r.dropInvite(ctx, spaceID); err != nil {
+		return err
+	}
 	// A clash between two codes is very unlikely; three in a row is a fault.
 	for range 3 {
 		code, err := newCode()
 		if err != nil {
 			return err
 		}
-		stored, err := r.replaceInvite(ctx, spaceID, code, time.Now().Add(InviteTTL))
+		stored, err := r.addInvite(ctx, spaceID, code, time.Now().Add(InviteTTL))
 		if err != nil || stored {
 			return err
 		}
@@ -362,7 +375,7 @@ func IsVisible(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r)
 
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(WithoutBidi(name))
-	if name != "" && !strings.ContainsFunc(name, IsVisible) {
+	if !strings.ContainsFunc(name, IsVisible) {
 		return "", ErrBadName
 	}
 	if utf8.RuneCountInString(name) > maxNameLength || strings.ContainsFunc(name, unicode.IsControl) {
@@ -371,8 +384,8 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-// Leave takes the person out of the space for good. That closes it for the one
-// who stays, or deletes it when nobody does.
+// Leave takes the person out of the space. What they sent stays. The space is
+// deleted when nobody is left.
 func (s *Service) Leave(ctx context.Context, spaceID, userID string) error {
 	return s.inTx(ctx, func(r repository) error {
 		if err := r.lockUser(ctx, userID); err != nil {
@@ -381,39 +394,38 @@ func (s *Service) Leave(ctx context.Context, spaceID, userID string) error {
 		if err := r.lockSpaces(ctx, spaceID); err != nil {
 			return err
 		}
-		return leave(ctx, r, spaceID, userID)
+		left, err := r.leave(ctx, spaceID, userID)
+		if err != nil {
+			return err
+		}
+		if !left {
+			return ErrNotFound // asked twice at once
+		}
+		return tidy(ctx, r, spaceID)
 	})
 }
 
-// leave needs the space to be locked.
-func leave(ctx context.Context, r repository, spaceID, userID string) error {
-	left, err := r.leave(ctx, spaceID, userID)
+// tidy comes after somebody left a space, which must be locked.
+func tidy(ctx context.Context, r repository, spaceID string) error {
+	members, err := r.countMembers(ctx, spaceID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if !left {
-		return ErrNotFound // asked twice at once
-	}
-	empty, err := r.isEmpty(ctx, spaceID)
-	if err != nil {
-		return err
-	}
-	if empty {
+	if members == 0 {
 		return r.deleteSpace(ctx, spaceID)
 	}
-	return r.close(ctx, spaceID)
+	return Touch(ctx, r.db, spaceID)
 }
 
-// DeleteAccount leaves the person's space and deletes everything that is
-// theirs: sessions, devices, notes, the saved list, and the links they sent
-// with what the other person wrote on them.
+// DeleteAccount deletes everything that is the person's: sessions, devices,
+// notes, the saved list, and the links they sent with what others wrote on
+// them. Their place in every space goes with it.
 func (s *Service) DeleteAccount(ctx context.Context, userID string) error {
 	return s.inTx(ctx, func(r repository) error {
 		if err := r.lockUser(ctx, userID); err != nil {
-			return err
-		}
-		current, err := r.currentSpace(ctx, userID)
-		if err != nil {
 			return err
 		}
 		// Also the spaces they left: their links are still in there.
@@ -424,19 +436,18 @@ func (s *Service) DeleteAccount(ctx context.Context, userID string) error {
 		if err := r.lockSpaces(ctx, all...); err != nil {
 			return err
 		}
-		if current != "" {
-			if err := leave(ctx, r, current, userID); err != nil {
-				return err
-			}
-		}
 		if err := r.deleteUser(ctx, userID); err != nil {
 			return err
 		}
-		return r.touchAll(ctx, all)
+		for _, id := range all {
+			if err := tidy(ctx, r, id); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
-// membership is ErrNotFound unless userID is in the space now.
-func (s *Service) membership(ctx context.Context, spaceID, userID string) (closed bool, err error) {
-	return s.repo().membership(ctx, spaceID, userID)
+func (s *Service) isMember(ctx context.Context, spaceID, userID string) (bool, error) {
+	return s.repo().isMember(ctx, spaceID, userID)
 }

@@ -29,7 +29,7 @@ func (r repository) userName(ctx context.Context, userID string) (string, error)
 }
 
 // lockUser makes other changes to this person's membership wait, so the
-// one-space rule holds. It does not block rows that only refer to the person.
+// limit on spaces holds. It does not block rows that only refer to the person.
 func (r repository) lockUser(ctx context.Context, userID string) error {
 	var id string
 	err := r.db.QueryRowContext(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&id)
@@ -42,35 +42,70 @@ func (r repository) lockUser(ctx context.Context, userID string) error {
 	return nil
 }
 
-// currentSpace returns the ID of the space this person is in, or "".
-func (r repository) currentSpace(ctx context.Context, userID string) (string, error) {
-	var id string
-	err := r.db.QueryRowContext(ctx,
-		`SELECT space_id FROM space_members WHERE user_id = $1 AND left_at IS NULL`, userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
+// mySpaces returns the spaces the person is in, the first one joined first.
+func (r repository) mySpaces(ctx context.Context, userID string) ([]Summary, error) {
+	spaces := []Summary{}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT s.id, COALESCE(s.name, ''),
+		        (SELECT count(*) FROM space_members WHERE space_id = s.id AND left_at IS NULL),
+		        (SELECT count(*) FROM links l WHERE l.space_id = s.id AND l.sender_id <> $1 AND l.created_at > m.joined_at
+		           AND NOT EXISTS (SELECT 1 FROM link_views v WHERE v.link_id = l.id AND v.user_id = $1))
+		 FROM space_members m JOIN spaces s ON s.id = m.space_id
+		 WHERE m.user_id = $1 AND m.left_at IS NULL ORDER BY m.joined_at, s.id`, userID)
 	if err != nil {
-		return "", fmt.Errorf("read membership: %w", err)
+		return nil, fmt.Errorf("read spaces: %w", err)
 	}
-	return id, nil
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var s Summary
+		if err := rows.Scan(&s.ID, &s.Name, &s.Members, &s.Unseen); err != nil {
+			return nil, fmt.Errorf("read spaces: %w", err)
+		}
+		spaces = append(spaces, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read spaces: %w", err)
+	}
+	return spaces, nil
 }
 
-// membership reports whether the person is a current member, and if so whether
-// the space is closed.
-func (r repository) membership(ctx context.Context, spaceID, userID string) (closed bool, err error) {
-	err = r.db.QueryRowContext(ctx,
-		`SELECT s.closed_at IS NOT NULL FROM spaces s
-		 JOIN space_members m ON m.space_id = s.id
-		 WHERE s.id = $1 AND m.user_id = $2 AND m.left_at IS NULL`,
-		spaceID, userID).Scan(&closed)
+func (r repository) countSpaces(ctx context.Context, userID string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM space_members WHERE user_id = $1 AND left_at IS NULL`, userID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count spaces: %w", err)
+	}
+	return n, nil
+}
+
+// isMember reports whether the person is in the space now.
+func (r repository) isMember(ctx context.Context, spaceID, userID string) (bool, error) {
+	var is bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = $1 AND user_id = $2 AND left_at IS NULL)`,
+		spaceID, userID).Scan(&is)
+	if err != nil {
+		return false, fmt.Errorf("check membership: %w", err)
+	}
+	return is, nil
+}
+
+// owner is who has been in space s the longest without a break. So a space
+// always has one, also after the person who made it leaves.
+const owner = `(SELECT user_id FROM space_members WHERE space_id = s.id AND left_at IS NULL ORDER BY joined_at, slot LIMIT 1)`
+
+// IsOwner reports whether the person owns the space now.
+func IsOwner(ctx context.Context, q db.Querier, spaceID, userID string) (bool, error) {
+	var is bool
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(`+owner+` = $2, false) FROM spaces s WHERE s.id = $1`, spaceID, userID).Scan(&is)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
 	if err != nil {
-		return false, fmt.Errorf("check membership: %w", err)
+		return false, fmt.Errorf("check owner: %w", err)
 	}
-	return closed, nil
+	return is, nil
 }
 
 // lockSpaces locks the spaces that exist, always in the same order so that two
@@ -90,25 +125,26 @@ func (r repository) lockSpaces(ctx context.Context, ids ...string) error {
 	return nil
 }
 
-// counts returns whether the space is closed and how many people have ever
-// been in it. A space that does not exist is ErrNotFound.
-func (r repository) counts(ctx context.Context, spaceID string) (closed bool, members int, err error) {
-	err = r.db.QueryRowContext(ctx,
-		`SELECT closed_at IS NOT NULL, (SELECT count(*) FROM space_members WHERE space_id = s.id)
-		 FROM spaces s WHERE id = $1`, spaceID).Scan(&closed, &members)
+// countMembers returns how many people are in the space now. A space that does
+// not exist is ErrNotFound.
+func (r repository) countMembers(ctx context.Context, spaceID string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT (SELECT count(*) FROM space_members WHERE space_id = s.id AND left_at IS NULL)
+		 FROM spaces s WHERE id = $1`, spaceID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, 0, ErrNotFound
+		return 0, ErrNotFound
 	}
 	if err != nil {
-		return false, 0, fmt.Errorf("read space: %w", err)
+		return 0, fmt.Errorf("count members: %w", err)
 	}
-	return closed, members, nil
+	return n, nil
 }
 
 func (r repository) createSpace(ctx context.Context, name, userID string) (string, error) {
 	var id string
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO spaces (name, created_by) VALUES (NULLIF($1, ''), $2) RETURNING id`,
+		`INSERT INTO spaces (name, created_by) VALUES ($1, $2) RETURNING id`,
 		name, userID).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create space: %w", err)
@@ -116,13 +152,15 @@ func (r repository) createSpace(ctx context.Context, name, userID string) (strin
 	return id, nil
 }
 
-// addMember puts the person in the free slot.
+// addMember puts the person in the first free slot, also when they were in the
+// space before. The caller has checked that one is free.
 func (r repository) addMember(ctx context.Context, spaceID, userID string) error {
 	_, err := r.db.ExecContext(ctx,
 		`INSERT INTO space_members (space_id, user_id, slot)
-		 SELECT $1, $2, CASE WHEN EXISTS (SELECT 1 FROM space_members WHERE space_id = $1 AND slot = 1)
-		                THEN 2 ELSE 1 END`,
-		spaceID, userID)
+		 SELECT $1, $2, min(n) FROM generate_series(1, $3) n
+		 WHERE NOT EXISTS (SELECT 1 FROM space_members WHERE space_id = $1 AND slot = n AND left_at IS NULL)
+		 ON CONFLICT (space_id, user_id) DO UPDATE SET slot = EXCLUDED.slot, joined_at = now(), left_at = NULL`,
+		spaceID, userID, maxMembers)
 	if err != nil {
 		return fmt.Errorf("add member: %w", err)
 	}
@@ -136,67 +174,35 @@ func (r repository) deleteSpace(ctx context.Context, spaceID string) error {
 	return nil
 }
 
-// rename changes the name of an open space and reports whether it did.
-func (r repository) rename(ctx context.Context, spaceID, name string) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE spaces SET name = NULLIF($2, ''), changed_at = clock_timestamp() WHERE id = $1 AND closed_at IS NULL`,
-		spaceID, name)
-	if err != nil {
-		return false, fmt.Errorf("rename space: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("rename space: %w", err)
-	}
-	return n == 1, nil
-}
-
-// touch records that something in the space changed.
-func (r repository) touch(ctx context.Context, spaceID string) error {
-	return TouchClosed(ctx, r.db, spaceID)
-}
-
-// Touch records that something in the space changes, and refuses if the space
-// is closed or gone. Call it first in the transaction of every write: it also
-// makes the write and closing the space wait for each other.
-func Touch(ctx context.Context, q db.Querier, spaceID string) error {
-	var closed bool
-	err := q.QueryRowContext(ctx,
-		`UPDATE spaces SET changed_at = clock_timestamp() WHERE id = $1 RETURNING closed_at IS NOT NULL`, spaceID).Scan(&closed)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return ErrNotFound
-	case err != nil:
-		return fmt.Errorf("mark space changed: %w", err)
-	case closed:
-		return ErrClosed
+func (r repository) rename(ctx context.Context, spaceID, name string) error {
+	if _, err := r.db.ExecContext(ctx, `UPDATE spaces SET name = $2 WHERE id = $1`, spaceID, name); err != nil {
+		return fmt.Errorf("rename space: %w", err)
 	}
 	return nil
 }
 
-// TouchClosed is Touch for the writes that a closed space still accepts.
-func TouchClosed(ctx context.Context, q db.Querier, spaceID string) error {
-	err := Touch(ctx, q, spaceID)
-	if errors.Is(err, ErrClosed) {
-		return nil
+// Touch records that something in the space changes, and refuses if the space
+// is gone. Call it first in the transaction of every write: it also makes
+// writes to one space take turns.
+func Touch(ctx context.Context, q db.Querier, spaceID string) error {
+	res, err := q.ExecContext(ctx, `UPDATE spaces SET changed_at = clock_timestamp() WHERE id = $1`, spaceID)
+	if err != nil {
+		return fmt.Errorf("mark space changed: %w", err)
 	}
-	return err
-}
-
-// hasLinks reports whether the space holds any link.
-func (r repository) hasLinks(ctx context.Context, spaceID string) (bool, error) {
-	var has bool
-	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM links WHERE space_id = $1)`, spaceID).Scan(&has); err != nil {
-		return false, fmt.Errorf("look for links: %w", err)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("mark space changed: %w", err)
 	}
-	return has, nil
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // space reads a space as userID sees it.
 func (r repository) space(ctx context.Context, spaceID, userID string) (Space, error) {
 	s := Space{ID: spaceID, Members: []Member{}}
-	err := r.db.QueryRowContext(ctx,
-		`SELECT name, closed_at IS NOT NULL FROM spaces WHERE id = $1`, spaceID).Scan(&s.Name, &s.Closed)
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(name, '') FROM spaces WHERE id = $1`, spaceID).Scan(&s.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Space{}, ErrNotFound
 	}
@@ -204,16 +210,17 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 		return Space{}, fmt.Errorf("read space: %w", err)
 	}
 
+	// In the order that decides who the owner is.
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT u.name, u.id = $2, m.slot, m.joined_at FROM space_members m JOIN users u ON u.id = m.user_id
-		 WHERE m.space_id = $1 AND m.left_at IS NULL ORDER BY m.slot`, spaceID, userID)
+		`SELECT u.id, u.name, u.id = $2, m.joined_at FROM space_members m JOIN users u ON u.id = m.user_id
+		 WHERE m.space_id = $1 AND m.left_at IS NULL ORDER BY m.joined_at, m.slot`, spaceID, userID)
 	if err != nil {
 		return Space{}, fmt.Errorf("read members: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var m Member
-		if err := rows.Scan(&m.Name, &m.You, &m.Slot, &m.JoinedAt); err != nil {
+		m := Member{Owner: len(s.Members) == 0}
+		if err := rows.Scan(&m.ID, &m.Name, &m.You, &m.JoinedAt); err != nil {
 			return Space{}, fmt.Errorf("read member: %w", err)
 		}
 		s.Members = append(s.Members, m)
@@ -222,29 +229,9 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 		return Space{}, fmt.Errorf("read members: %w", err)
 	}
 
-	if s.Closed {
-		// The left join keeps the row when that person deleted their account.
-		var left Left
-		err := r.db.QueryRowContext(ctx,
-			`SELECT COALESCE(u.name, ''), s.closed_at FROM spaces s
-			 LEFT JOIN space_members m ON m.space_id = s.id AND m.left_at IS NOT NULL
-			 LEFT JOIN users u ON u.id = m.user_id
-			 WHERE s.id = $1 LIMIT 1`, spaceID).Scan(&left.Name, &left.At)
-		if errors.Is(err, sql.ErrNoRows) {
-			return Space{}, ErrNotFound // the last person left just now
-		}
-		if err != nil {
-			return Space{}, fmt.Errorf("read who left: %w", err)
-		}
-		s.Left = &left
-	}
-	if s.Closed || len(s.Members) >= maxMembers {
-		return s, nil
-	}
 	var invite Invite
 	err = r.db.QueryRowContext(ctx,
-		`SELECT code, expires_at FROM invites
-		 WHERE space_id = $1 AND used_at IS NULL AND expires_at > now()
+		`SELECT code, expires_at FROM invites WHERE space_id = $1 AND expires_at > now()
 		 ORDER BY created_at DESC LIMIT 1`, spaceID).Scan(&invite.Code, &invite.ExpiresAt)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -256,12 +243,16 @@ func (r repository) space(ctx context.Context, spaceID, userID string) (Space, e
 	return s, nil
 }
 
-// replaceInvite drops the space's unused codes and stores a new one. It
-// reports false if the code is already taken.
-func (r repository) replaceInvite(ctx context.Context, spaceID, code string, expiresAt time.Time) (bool, error) {
-	if _, err := r.db.ExecContext(ctx, `DELETE FROM invites WHERE space_id = $1 AND used_at IS NULL`, spaceID); err != nil {
-		return false, fmt.Errorf("drop old invite: %w", err)
+// dropInvite ends the space's code.
+func (r repository) dropInvite(ctx context.Context, spaceID string) error {
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM invites WHERE space_id = $1`, spaceID); err != nil {
+		return fmt.Errorf("drop invite: %w", err)
 	}
+	return nil
+}
+
+// addInvite reports false if the code is already taken.
+func (r repository) addInvite(ctx context.Context, spaceID, code string, expiresAt time.Time) (bool, error) {
 	res, err := r.db.ExecContext(ctx,
 		`INSERT INTO invites (space_id, code, expires_at) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING`,
 		spaceID, code, expiresAt)
@@ -277,15 +268,14 @@ func (r repository) replaceInvite(ctx context.Context, spaceID, code string, exp
 
 type invite struct {
 	spaceID string
-	// live is false once the code is used or expired.
-	live bool
+	live    bool
 }
 
 // invite returns ErrInvalidInvite for a code that names nothing.
 func (r repository) invite(ctx context.Context, code string) (invite, error) {
 	var i invite
 	err := r.db.QueryRowContext(ctx,
-		`SELECT space_id, used_at IS NULL AND expires_at > now() FROM invites WHERE code = $1`,
+		`SELECT space_id, expires_at > now() FROM invites WHERE code = $1`,
 		code).Scan(&i.spaceID, &i.live)
 	if errors.Is(err, sql.ErrNoRows) {
 		return invite{}, ErrInvalidInvite
@@ -296,30 +286,20 @@ func (r repository) invite(ctx context.Context, code string) (invite, error) {
 	return i, nil
 }
 
-func (r repository) useInvite(ctx context.Context, code string) error {
-	if _, err := r.db.ExecContext(ctx, `UPDATE invites SET used_at = now() WHERE code = $1`, code); err != nil {
-		return fmt.Errorf("use invite: %w", err)
-	}
-	return nil
-}
-
-// preview returns who invites to the space, and its name, for a live code.
-func (r repository) preview(ctx context.Context, code string) (inviter string, spaceName *string, err error) {
-	err = r.db.QueryRowContext(ctx,
-		`SELECT u.name, s.name FROM invites i
-		 JOIN spaces s ON s.id = i.space_id AND s.closed_at IS NULL
-		 JOIN space_members m ON m.space_id = s.id AND m.left_at IS NULL
-		 JOIN users u ON u.id = m.user_id
-		 WHERE i.code = $1 AND i.used_at IS NULL AND i.expires_at > now()
-		   AND (SELECT count(*) FROM space_members WHERE space_id = s.id) < $2
-		 LIMIT 1`, code, maxMembers).Scan(&inviter, &spaceName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, ErrInvalidInvite
+// preview returns what a live code opens. A full space is not worth showing.
+func (r repository) preview(ctx context.Context, code string) (Preview, error) {
+	var p Preview
+	err := r.db.QueryRowContext(ctx,
+		`SELECT u.name, COALESCE(s.name, ''), (SELECT count(*) FROM space_members WHERE space_id = s.id AND left_at IS NULL) AS members
+		 FROM invites i JOIN spaces s ON s.id = i.space_id JOIN users u ON u.id = `+owner+`
+		 WHERE i.code = $1 AND i.expires_at > now()`, code).Scan(&p.InviterName, &p.SpaceName, &p.Members)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && p.Members >= maxMembers) {
+		return Preview{}, ErrInvalidInvite
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("look up invite: %w", err)
+		return Preview{}, fmt.Errorf("look up invite: %w", err)
 	}
-	return inviter, spaceName, nil
+	return p, nil
 }
 
 // leave reports false if the person was not in the space.
@@ -334,25 +314,6 @@ func (r repository) leave(ctx context.Context, spaceID, userID string) (bool, er
 		return false, fmt.Errorf("leave space: %w", err)
 	}
 	return n == 1, nil
-}
-
-func (r repository) isEmpty(ctx context.Context, spaceID string) (bool, error) {
-	var empty bool
-	err := r.db.QueryRowContext(ctx,
-		`SELECT NOT EXISTS (SELECT 1 FROM space_members WHERE space_id = $1 AND left_at IS NULL)`, spaceID).Scan(&empty)
-	if err != nil {
-		return false, fmt.Errorf("count who stays: %w", err)
-	}
-	return empty, nil
-}
-
-func (r repository) close(ctx context.Context, spaceID string) error {
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE spaces SET closed_at = COALESCE(closed_at, now()), changed_at = clock_timestamp() WHERE id = $1`, spaceID)
-	if err != nil {
-		return fmt.Errorf("close space: %w", err)
-	}
-	return nil
 }
 
 // everySpace returns the spaces the person is or was in.
@@ -380,14 +341,6 @@ func (r repository) everySpace(ctx context.Context, userID string) ([]string, er
 func (r repository) deleteUser(ctx context.Context, userID string) error {
 	if _, err := r.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
 		return fmt.Errorf("delete person: %w", err)
-	}
-	return nil
-}
-
-func (r repository) touchAll(ctx context.Context, spaceIDs []string) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE spaces SET changed_at = clock_timestamp() WHERE id = ANY($1::uuid[])`, spaceIDs)
-	if err != nil {
-		return fmt.Errorf("mark spaces changed: %w", err)
 	}
 	return nil
 }

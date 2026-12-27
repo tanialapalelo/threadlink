@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -32,11 +33,8 @@ type Options struct {
 	// TrustProxy takes the client's address from X-Real-IP.
 	TrustProxy bool
 	// Inside adds other features' routes under /spaces/{spaceID}. Only members
-	// reach them, and writes are refused once the space is closed.
+	// reach them.
 	Inside func(chi.Router)
-	// InsideAlways is for the few writes that a closed space still accepts:
-	// taking away what is your own.
-	InsideAlways func(chi.Router)
 }
 
 type handler struct {
@@ -65,25 +63,19 @@ func Routes(svc *Service, requireUser func(http.Handler) http.Handler, o Options
 			// Every route that touches a space goes in here.
 			r.Route("/spaces/{spaceID}", func(r chi.Router) {
 				r.Use(h.requireMember)
-				r.Group(func(r chi.Router) {
-					r.Use(h.requireOpen)
-					r.Get("/", h.get)
-					r.Patch("/", h.rename)
-					r.Post("/invite", h.newInvite)
-					if o.Inside != nil {
-						o.Inside(r)
-					}
-				})
+				r.Get("/", h.get)
+				r.Patch("/", h.rename)
+				r.Post("/invite", h.newInvite)
+				r.Delete("/invite", h.endInvite)
+				r.Delete("/members/{memberID}", h.remove)
 				r.Post("/leave", h.leave)
-				if o.InsideAlways != nil {
-					o.InsideAlways(r)
+				if o.Inside != nil {
+					o.Inside(r)
 				}
 			})
 		})
 	}
 }
-
-type closedKey struct{}
 
 // requireMember is the one check in front of every space route. An outsider
 // gets the same answer as for a space that does not exist.
@@ -94,22 +86,12 @@ func (h *handler) requireMember(next http.Handler) http.Handler {
 			h.fail(w, "check membership", ErrNotFound)
 			return
 		}
-		closed, err := h.svc.membership(r.Context(), spaceID, auth.UserID(r.Context()))
+		is, err := h.svc.isMember(r.Context(), spaceID, auth.UserID(r.Context()))
+		if err == nil && !is {
+			err = ErrNotFound
+		}
 		if err != nil {
 			h.fail(w, "check membership", err)
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), closedKey{}, closed)))
-	})
-}
-
-// requireOpen refuses to change a closed space. It comes after requireMember.
-func (h *handler) requireOpen(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Closed unless requireMember said otherwise.
-		closed, known := r.Context().Value(closedKey{}).(bool)
-		if (closed || !known) && r.Method != http.MethodGet && r.Method != http.MethodHead {
-			h.fail(w, "write to a space", ErrClosed)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -152,6 +134,21 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) newInvite(w http.ResponseWriter, r *http.Request) {
 	h.withSpace(w, r, "replace invite", h.svc.NewInvite)
+}
+
+func (h *handler) endInvite(w http.ResponseWriter, r *http.Request) {
+	h.withSpace(w, r, "end invite", h.svc.EndInvite)
+}
+
+func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
+	memberID := strings.ToLower(chi.URLParam(r, "memberID"))
+	if !IsID(memberID) {
+		h.fail(w, "remove member", ErrNotFound)
+		return
+	}
+	h.withSpace(w, r, "remove member", func(ctx context.Context, spaceID, userID string) (Space, error) {
+		return h.svc.Remove(ctx, spaceID, userID, memberID)
+	})
 }
 
 func (h *handler) leave(w http.ResponseWriter, r *http.Request) {
@@ -210,12 +207,12 @@ func Fail(w http.ResponseWriter, log *slog.Logger, doing string, err error) {
 		server.WriteError(w, http.StatusNotFound, "not_found", "There is nothing at this address.")
 	case errors.Is(err, ErrInvalidInvite):
 		server.WriteError(w, http.StatusNotFound, "invalid_invite", "This invite no longer works.")
-	case errors.Is(err, ErrClosed):
-		server.WriteError(w, http.StatusConflict, "space_closed", "This space is closed, so it cannot be changed.")
+	case errors.Is(err, ErrNotOwner):
+		server.WriteError(w, http.StatusForbidden, "not_owner", "Only the owner of the space can do this.")
 	case errors.Is(err, ErrFull):
-		server.WriteError(w, http.StatusConflict, "space_full", "This space already has two people.")
-	case errors.Is(err, ErrAlreadyInSpace):
-		server.WriteError(w, http.StatusConflict, "already_in_space", "You are already in a space.")
+		server.WriteError(w, http.StatusConflict, "space_full", "A space can have 20 people.")
+	case errors.Is(err, ErrManySpaces):
+		server.WriteError(w, http.StatusConflict, "too_many_spaces", "You can be in 20 spaces.")
 	case errors.Is(err, ErrBadName):
 		server.WriteError(w, http.StatusBadRequest, "bad_request", "The request is missing something or is not valid.")
 	default:

@@ -25,15 +25,15 @@ func TestStats(t *testing.T) {
 	const plain = "https://example.com/a"
 	a.Send(alya, pair, 1, plain, "hello")
 	a.Send(budi, pair, 2, plain, "")
-	read(stats.Stats{People: 3, Spaces: 2, Pairs: 1, ActiveSpaces: 1, Links: 2, Notes: 1, LinksThisWeek: 2})
+	read(stats.Stats{People: 3, Spaces: 2, Shared: 1, ActiveSpaces: 1, Links: 2, Notes: 1, LinksThisWeek: 2})
 
 	// Last week both sent one, this week only one of them did.
 	a.Exec(`UPDATE links SET created_at = now() - interval '10 days'`)
 	a.Exec(`UPDATE notes SET created_at = now() - interval '10 days'`)
 	a.Send(alya, pair, 3, plain, "")
-	read(stats.Stats{People: 3, Spaces: 2, Pairs: 1, ActiveSpaces: 1, Links: 3, Notes: 1, LinksThisWeek: 1})
+	read(stats.Stats{People: 3, Spaces: 2, Shared: 1, ActiveSpaces: 1, Links: 3, Notes: 1, LinksThisWeek: 1})
 	a.Send(budi, pair, 4, plain, "")
-	last := stats.Stats{People: 3, Spaces: 2, Pairs: 1, ActiveSpaces: 1, ReturningPairs: 1, Links: 4, Notes: 1, LinksThisWeek: 2}
+	last := stats.Stats{People: 3, Spaces: 2, Shared: 1, ActiveSpaces: 1, Returning: 1, Links: 4, Notes: 1, LinksThisWeek: 2}
 	read(last)
 
 	var out strings.Builder

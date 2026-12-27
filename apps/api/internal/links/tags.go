@@ -13,10 +13,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"threadlink/api/internal/auth"
 	"threadlink/api/internal/spaces"
 )
 
-// Tag is a word that both people sort links by.
+// Tag is a word that everyone in a space sorts links by.
 type Tag struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -40,18 +41,18 @@ func (s *Service) AddTag(ctx context.Context, spaceID, userID, linkID, name stri
 	if err != nil {
 		return Link{}, err
 	}
-	return s.change(ctx, spaceID, userID, linkID, spaces.Touch, func(r repository) error {
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
 		if err := r.addTag(ctx, spaceID, linkID, name); err != nil {
 			return err
 		}
-		// Both people can add tags at once, but Touch makes them take turns.
+		// People can add tags at once, but Touch makes them take turns.
 		return r.checkTags(ctx, spaceID, linkID)
 	})
 }
 
 // RemoveTag takes a tag off one link. The tag stays.
 func (s *Service) RemoveTag(ctx context.Context, spaceID, userID, linkID, tagID string) (Link, error) {
-	return s.change(ctx, spaceID, userID, linkID, spaces.Touch, func(r repository) error {
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
 		return r.removeTag(ctx, linkID, tagID)
 	})
 }
@@ -168,7 +169,7 @@ func (r repository) deleteTag(ctx context.Context, spaceID, tagID string) error 
 
 // Save puts a link on this person's own list.
 func (s *Service) Save(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
-	return s.change(ctx, spaceID, userID, linkID, spaces.Touch, func(r repository) error {
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
 		_, err := r.exec(ctx, "save link",
 			`INSERT INTO saves (link_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, linkID, userID)
 		return err
@@ -177,25 +178,26 @@ func (s *Service) Save(ctx context.Context, spaceID, userID, linkID string) (Lin
 
 // Unsave takes a link off this person's list.
 func (s *Service) Unsave(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
-	return s.change(ctx, spaceID, userID, linkID, spaces.Touch, func(r repository) error {
+	return s.change(ctx, spaceID, userID, linkID, func(r repository, _ Link) error {
 		_, err := r.exec(ctx, "unsave link", `DELETE FROM saves WHERE link_id = $1 AND user_id = $2`, linkID, userID)
 		return err
 	})
 }
 
-// SavedPage is part of a person's own list, the last saved first.
+// SavedPage is part of a person's own list, the last saved first. It has links
+// from all their spaces.
 type SavedPage struct {
 	Links []Link  `json:"links"`
 	Next  *string `json:"next"`
 }
 
 // Saved returns one page of the links this person saved.
-func (s *Service) Saved(ctx context.Context, spaceID, userID, after string) (SavedPage, error) {
+func (s *Service) Saved(ctx context.Context, userID, after string) (SavedPage, error) {
 	from, err := parseCursor(after)
 	if err != nil {
 		return SavedPage{}, err
 	}
-	places, err := s.repo().saved(ctx, spaceID, userID, from, pageSize+1)
+	places, err := s.repo().saved(ctx, userID, from, pageSize+1)
 	if err != nil {
 		return SavedPage{}, err
 	}
@@ -209,12 +211,12 @@ func (s *Service) Saved(ctx context.Context, spaceID, userID, after string) (Sav
 	for i, p := range places {
 		ids[i] = p.id
 	}
-	page.Links, err = s.repo().inOrder(ctx, spaceID, userID, ids)
+	page.Links, err = s.repo().inOrder(ctx, userID, ids)
 	return page, err
 }
 
 // saved returns which links the person saved, and when.
-func (r repository) saved(ctx context.Context, spaceID, userID string, after *cursor, limit int) ([]cursor, error) {
+func (r repository) saved(ctx context.Context, userID string, after *cursor, limit int) ([]cursor, error) {
 	var afterAt, afterID any
 	if after != nil {
 		afterAt, afterID = after.at, after.id
@@ -226,18 +228,18 @@ func (r repository) saved(ctx context.Context, spaceID, userID string, after *cu
 		places = append(places, c)
 		return err
 	}, `SELECT s.link_id, s.created_at FROM saves s JOIN links l ON l.id = s.link_id
-	    WHERE l.space_id = $1 AND s.user_id = $2
-	      AND ($3::timestamptz IS NULL OR (s.created_at, s.link_id) < ($3, $4::uuid))
-	    ORDER BY s.created_at DESC, s.link_id DESC LIMIT $5`, spaceID, userID, afterAt, afterID, limit)
+	    JOIN space_members m ON m.space_id = l.space_id AND m.user_id = s.user_id AND m.left_at IS NULL
+	    WHERE s.user_id = $1 AND ($2::timestamptz IS NULL OR (s.created_at, s.link_id) < ($2, $3::uuid))
+	    ORDER BY s.created_at DESC, s.link_id DESC LIMIT $4`, userID, afterAt, afterID, limit)
 	return places, err
 }
 
 // inOrder returns the links in the order of ids. One deleted meanwhile is
 // left out.
-func (r repository) inOrder(ctx context.Context, spaceID, userID string, ids []string) ([]Link, error) {
-	return r.query(ctx, userID,
-		`SELECT `+linkColumns+` FROM links l WHERE l.space_id = $1 AND l.id = ANY($3::uuid[])
-		 ORDER BY array_position($3::uuid[], l.id)`, spaceID, userID, ids)
+func (r repository) inOrder(ctx context.Context, userID string, ids []string) ([]Link, error) {
+	return r.query(ctx, userID, nil,
+		`SELECT `+linkColumns+from+`WHERE `+everywhere+` AND l.id = ANY($3::uuid[])
+		 ORDER BY array_position($3::uuid[], l.id)`, nil, userID, ids)
 }
 
 func (h *handler) save(w http.ResponseWriter, r *http.Request) {
@@ -248,8 +250,7 @@ func (h *handler) unsave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listSaved(w http.ResponseWriter, r *http.Request) {
-	spaceID, userID, _ := ids(r)
-	page, err := h.svc.Saved(r.Context(), spaceID, userID, r.URL.Query().Get("cursor"))
+	page, err := h.svc.Saved(r.Context(), auth.UserID(r.Context()), r.URL.Query().Get("cursor"))
 	h.answer(w, "list saved links", http.StatusOK, page, err)
 }
 
@@ -270,10 +271,8 @@ func (h *handler) addTag(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) removeTag(w http.ResponseWriter, r *http.Request) {
-	h.withTag(w, r, "remove tag", func(tagID string) {
-		h.withLink(w, r, "remove tag", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
-			return h.svc.RemoveTag(ctx, spaceID, userID, linkID, tagID)
-		})
+	h.withLink(w, r, "remove tag", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+		return h.svc.RemoveTag(ctx, spaceID, userID, linkID, chi.URLParam(r, "tagID"))
 	})
 }
 
@@ -282,18 +281,14 @@ func (h *handler) renameTag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.withTag(w, r, "rename tag", func(tagID string) {
-		h.done(w, r, "rename tag", func(ctx context.Context, spaceID, _, _ string) error {
-			return h.svc.RenameTag(ctx, spaceID, tagID, name)
-		})
+	h.done(w, r, "rename tag", func(ctx context.Context, spaceID, _, _ string) error {
+		return h.svc.RenameTag(ctx, spaceID, chi.URLParam(r, "tagID"), name)
 	})
 }
 
 func (h *handler) deleteTag(w http.ResponseWriter, r *http.Request) {
-	h.withTag(w, r, "delete tag", func(tagID string) {
-		h.done(w, r, "delete tag", func(ctx context.Context, spaceID, _, _ string) error {
-			return h.svc.DeleteTag(ctx, spaceID, tagID)
-		})
+	h.done(w, r, "delete tag", func(ctx context.Context, spaceID, _, _ string) error {
+		return h.svc.DeleteTag(ctx, spaceID, chi.URLParam(r, "tagID"))
 	})
 }
 
@@ -306,13 +301,4 @@ func (h *handler) tagName(w http.ResponseWriter, r *http.Request) (string, bool)
 		return "", false
 	}
 	return req.Name, true
-}
-
-func (h *handler) withTag(w http.ResponseWriter, r *http.Request, doing string, do func(tagID string)) {
-	tagID := chi.URLParam(r, "tagID")
-	if !spaces.IsID(tagID) {
-		h.fail(w, doing, ErrNotFound)
-		return
-	}
-	do(tagID)
 }

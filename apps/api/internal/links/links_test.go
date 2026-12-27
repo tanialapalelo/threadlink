@@ -45,11 +45,11 @@ func TestSendOpenAndSeen(t *testing.T) {
 
 	mine := p.link(p.alya, 1)
 	if !mine.Mine || mine.Unseen || mine.Type != "video" || mine.Domain != "youtube.com" ||
-		len(mine.Notes) != 1 || mine.Notes[0] != (links.Note{Mine: true, Text: "start at 4:30\nreally"}) {
+		len(mine.Notes) != 1 || !mine.Notes[0].Mine || mine.Notes[0].Text != "start at 4:30\nreally" || mine.Notes[0].Author.Name != "Alya" {
 		t.Fatalf("sender sees %+v", mine)
 	}
 	page := p.list(p.budi, "?unseen=true")
-	if len(page.Links) != 1 || page.Unseen != 1 || page.Links[0].Mine || !page.Links[0].Unseen || page.Links[0].Notes[0].Mine {
+	if len(page.Links) != 1 || page.Unseen != 1 || page.Links[0].Mine || page.Links[0].Sender.Name != "Alya" || !page.Links[0].Unseen || page.Links[0].Notes[0].Mine {
 		t.Fatalf("the other person sees %+v", page)
 	}
 	// The sender opening it says nothing about the other person.
@@ -62,6 +62,9 @@ func TestSendOpenAndSeen(t *testing.T) {
 	}
 	if page := p.list(p.budi, "?unseen=true"); len(page.Links) != 0 || page.Unseen != 0 {
 		t.Fatalf("after opening: %+v", page)
+	}
+	if by := p.link(p.alya, 1).SeenBy; len(by) != 1 || by[0].Name != "Budi" {
+		t.Fatalf("seen by %+v", by)
 	}
 }
 
@@ -134,6 +137,7 @@ func TestWhatCannotBeSent(t *testing.T) {
 func TestPagesNewestFirst(t *testing.T) {
 	p := newPair(t)
 	p.Fill("Alya", p.space, 65)
+	p.Exec(`UPDATE space_members SET joined_at = '2026-11-01'`)
 	// Most share their time with another, so the ID has to decide.
 	p.Exec(`UPDATE links SET created_at = date_trunc('hour', created_at)`)
 	var got []string
@@ -181,11 +185,13 @@ func TestNothingChangedIs304(t *testing.T) {
 	p.tag(p.alya, 1, "travel")
 	tagPath := "/spaces/" + p.space + "/tags/" + p.tags()[0].ID
 	last = tag()
+	theirs := "/notes/" + apitest.ID(7)
 	one := p.path("/" + apitest.ID(1))
 	for _, write := range [][4]string{
 		{"PUT", one + "/seen", p.budi, ""},
-		{"PUT", one + "/note", p.budi, `{"text":"yes"}`},
-		{"DELETE", one + "/note", p.budi, ""},
+		{"POST", one + "/notes", p.budi, `{"id":"` + apitest.ID(7) + `","text":"yes"}`},
+		{"PATCH", one + theirs, p.budi, `{"text":"yes!"}`},
+		{"DELETE", one + theirs, p.budi, ""},
 		{"PUT", one + "/saved", p.budi, ""},
 		{"DELETE", one + "/saved", p.budi, ""},
 		{"POST", one + "/tags", p.budi, `{"name":"kyoto"}`},
@@ -222,51 +228,158 @@ func TestSendingIsLimitedPerPerson(t *testing.T) {
 	p.Want(p.Call("POST", p.path(""), p.budi, body), 201, "")
 }
 
-func TestNotesFromBoth(t *testing.T) {
-	p := newPair(t)
-	p.Send(p.alya, p.space, 1, plain, "look")
-	note := p.path("/" + apitest.ID(1) + "/note")
-	p.Want(p.Call("PUT", note, p.budi, `{"text":"nice"}`), 200, "")
-	p.Want(p.Call("PUT", note, p.budi, `{"text":"very nice"}`), 200, "")
-
-	want := []links.Note{{Mine: false, Text: "look"}, {Mine: true, Text: "very nice"}}
-	if got := p.link(p.budi, 1).Notes; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("got %+v", got)
-	}
-	// Each person changes only their own.
-	p.Want(p.Call("DELETE", note, p.alya, ""), 200, "")
-	if got := p.link(p.alya, 1).Notes; len(got) != 1 || got[0].Text != "very nice" || got[0].Mine {
-		t.Fatalf("got %+v", got)
-	}
-	p.Want(p.Call("PUT", note, p.budi, `{"text":"  "}`), 200, "")
-	if got := p.link(p.alya, 1).Notes; len(got) != 0 {
-		t.Fatalf("an empty note stays: %+v", got)
-	}
-	p.Want(p.Call("PUT", note, p.budi, `{}`), 400, "bad_request")
-	p.Want(p.Call("PUT", note, p.budi, `{"text":"`+strings.Repeat("a", 1001)+`"}`), 400, "note_too_long")
+func (p pair) note(token string, link, note int, text string) apitest.Response {
+	p.T.Helper()
+	return p.Call("POST", p.path("/"+apitest.ID(link)+"/notes"), token, fmt.Sprintf(`{"id":%q,"text":%q}`, apitest.ID(note), text))
 }
 
-func TestOnlyTheSenderDeletes(t *testing.T) {
+func texts(l links.Link) string {
+	out := make([]string, len(l.Notes))
+	for i, n := range l.Notes {
+		out[i] = n.Author.Name + ": " + n.Text
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestNotesAreAConversation(t *testing.T) {
 	p := newPair(t)
 	p.Send(p.alya, p.space, 1, plain, "look")
+	p.Send(p.alya, p.space, 2, plain, "")
+	p.Want(p.note(p.budi, 1, 11, "nice"), 200, "")
+	p.Want(p.note(p.alya, 1, 12, "right?"), 200, "")
+	p.Want(p.note(p.budi, 1, 13, "going back"), 200, "")
+	p.Want(p.note(p.budi, 1, 13, "going back"), 200, "") // sent again after a lost answer
+	l := p.link(p.budi, 1)
+	if got := texts(l); got != "Alya: look | Budi: nice | Alya: right? | Budi: going back" || l.NoteCount != 4 || l.Notes[0].Mine || !l.Notes[1].Mine {
+		t.Fatalf("got %s, %+v", got, l)
+	}
+	// A list has the first one, and how many there are.
+	if got := p.list(p.budi, "").Links[1]; texts(got) != "Alya: look" || got.NoteCount != 4 {
+		t.Fatalf("got %+v", got)
+	}
+	// A search shows the note it found.
+	if got := p.list(p.budi, "?q=right").Links[0]; texts(got) != "Alya: right?" || got.NoteCount != 4 {
+		t.Fatalf("got %+v", got)
+	}
+	recent := apitest.Read[struct{ Notes []links.RecentNote }](p.API, p.Want(p.Call("GET", "/spaces/"+p.space+"/notes", p.alya, ""), 200, "")).Notes
+	if len(recent) != 4 || recent[0].Text != "going back" || recent[0].Author.Name != "Budi" || recent[0].Link.ID != apitest.ID(1) || recent[0].Link.Domain != "example.com" {
+		t.Fatalf("got %+v", recent)
+	}
+
+	one := p.path("/" + apitest.ID(1) + "/notes/")
+	p.Want(p.Call("PATCH", one+apitest.ID(11), p.budi, `{"text":"very nice"}`), 200, "")
+	p.Want(p.Call("PATCH", one+apitest.ID(12), p.budi, `{"text":"x"}`), 404, "not_found")
+	p.Want(p.Call("PATCH", one+apitest.ID(11), p.budi, `{"text":" "}`), 400, "bad_request")
+	p.Want(p.Call("PATCH", p.path("/"+apitest.ID(2)+"/notes/"+apitest.ID(11)), p.budi, `{"text":"x"}`), 404, "not_found")
+	p.Want(p.Call("DELETE", one+apitest.ID(12), p.budi, ""), 404, "not_found")
+	p.Want(p.Call("DELETE", one+apitest.ID(13), p.budi, ""), 200, "")
+	p.Want(p.Call("DELETE", one+apitest.ID(11), p.alya, ""), 200, "") // the owner can
+	if got := texts(p.link(p.budi, 1)); got != "Alya: look | Alya: right?" {
+		t.Fatalf("got %s", got)
+	}
+
+	for text, code := range map[string]string{"  ": "bad_request", strings.Repeat("a", 1001): "note_too_long"} {
+		p.Want(p.note(p.budi, 1, 14, text), 400, code)
+	}
+	p.Want(p.Call("POST", p.path("/"+apitest.ID(1)+"/notes"), p.budi, `{"text":"no ID"}`), 400, "bad_request")
+	p.Want(p.note(p.budi, 1, 12, "an ID of somebody else"), 409, "id_taken")
+	p.Want(p.note(p.alya, 2, 12, "an ID of another link"), 409, "id_taken")
+}
+
+func TestAtMostTwoHundredNotes(t *testing.T) {
+	p := newPair(t)
+	p.Send(p.alya, p.space, 1, plain, "")
+	p.Exec(`INSERT INTO notes (link_id, author_id, text) SELECT $1, sender_id, 'x' FROM links, generate_series(1, 199)`, apitest.ID(1))
+	p.Want(p.note(p.budi, 1, 11, "last"), 200, "")
+	p.Want(p.note(p.budi, 1, 12, "one more"), 409, "too_many_notes")
+	if n := p.link(p.budi, 1).NoteCount; n != 200 {
+		t.Fatalf("%d notes", n)
+	}
+}
+
+func TestTheSenderAndTheOwnerDelete(t *testing.T) {
+	p := newPair(t)
+	p.Send(p.alya, p.space, 1, plain, "look")
+	p.Send(p.budi, p.space, 2, plain, "")
+	p.Send(p.budi, p.space, 3, plain, "")
 	one := p.path("/" + apitest.ID(1))
 	p.Want(p.Call("DELETE", one, p.budi, ""), 404, "not_found")
 	p.Want(p.Call("DELETE", one, p.alya, ""), 204, "")
 	p.Want(p.Call("GET", one, p.budi, ""), 404, "not_found")
+	p.Want(p.Call("DELETE", p.path("/"+apitest.ID(2)), p.budi, ""), 204, "")
+	p.Want(p.Call("DELETE", p.path("/"+apitest.ID(3)), p.alya, ""), 204, "")
 	p.Want(p.Call("GET", p.path("/not-an-id"), p.alya, ""), 404, "not_found")
 }
 
-// Accepting an invite deletes a space the person is alone in, but never one
-// that holds links.
-func TestALoneSpaceWithLinksIsNotReplaced(t *testing.T) {
+func TestThreePeople(t *testing.T) {
 	a := apitest.New(t)
-	alya, budi := a.SignIn("Alya"), a.SignIn("Budi")
-	own := a.Space(alya)
-	a.Send(alya, own, 1, plain, "keep me")
-	other := apitest.Read[struct{ Invite struct{ Code string } }](a, a.Want(a.Call("POST", "/spaces", budi, `{}`), 201, ""))
+	alya, budi, citra := a.SignIn("Alya"), a.SignIn("Budi"), a.SignIn("Citra")
+	p := pair{a, alya, budi, a.Space(alya, budi)}
+	p.Send(alya, p.space, 1, plain, "before Citra")
+	code := apitest.Read[struct{ Invite struct{ Code string } }](a, a.Want(a.Call("GET", "/spaces/"+p.space, alya, ""), 200, "")).Invite.Code
+	a.Want(a.Call("POST", "/invites/"+code+"/accept", citra, ""), 200, "")
+	p.Send(alya, p.space, 2, plain, "")
+	p.Send(budi, p.space, 3, plain, "")
 
-	a.Want(a.Call("POST", "/invites/"+other.Invite.Code+"/accept", alya, ""), 409, "already_in_space")
-	a.Want(a.Call("GET", "/spaces/"+own+"/links/"+apitest.ID(1), alya, ""), 200, "")
+	// Everyone has their own marks. What was sent before joining is not new.
+	seen := func(token string, n int) {
+		p.Want(p.Call("PUT", p.path("/"+apitest.ID(n)+"/seen"), token, ""), 204, "")
+	}
+	seen(budi, 2)
+	for token, want := range map[string]int{alya: 1, budi: 1, citra: 2} {
+		if got := p.list(token, "").Unseen; got != want {
+			t.Errorf("got %d unseen, want %d", got, want)
+		}
+	}
+	seen(citra, 2)
+	seen(citra, 1) // an old one still says who opened it
+	if by := p.link(alya, 2).SeenBy; len(by) != 2 || by[0].Name != "Budi" || by[1].Name != "Citra" {
+		t.Fatalf("seen by %+v", by)
+	}
+	if by := p.link(alya, 1).SeenBy; len(by) != 1 || by[0].Name != "Citra" {
+		t.Fatalf("seen by %+v", by)
+	}
+	if got := p.list(citra, "?from="+a.Me(budi)).Links; len(got) != 1 || got[0].ID != apitest.ID(3) {
+		t.Fatalf("from Budi: %+v", got)
+	}
+}
+
+func TestLookingInAllSpaces(t *testing.T) {
+	p := newPair(t)
+	p.Send(p.alya, p.space, 1, plain, "kyoto shared")
+	own := p.Space(p.budi)
+	p.Send(p.budi, own, 2, plain, "kyoto alone")
+	citra := p.SignIn("Citra")
+	secret := p.Space(citra)
+	p.Send(citra, secret, 3, plain, "kyoto secret")
+
+	found := func(token, path string) string {
+		t.Helper()
+		var got []string
+		for _, l := range apitest.Read[links.Page](p.API, p.Want(p.Call("GET", path, token, ""), 200, "")).Links {
+			got = append(got, l.SpaceID+" "+l.Notes[0].Text)
+		}
+		return strings.Join(got, ",")
+	}
+	if got := found(p.budi, "/links?q=kyoto"); got != own+" kyoto alone,"+p.space+" kyoto shared" {
+		t.Fatalf("budi finds %s", got)
+	}
+	if got := found(p.alya, "/links"); got != p.space+" kyoto shared" {
+		t.Fatalf("alya finds %s", got)
+	}
+	for _, link := range []string{p.space + "/links/" + apitest.ID(1), own + "/links/" + apitest.ID(2)} {
+		p.Want(p.Call("PUT", "/spaces/"+link+"/saved", p.budi, ""), 200, "")
+	}
+	if got := found(p.budi, "/saved"); got != own+" kyoto alone,"+p.space+" kyoto shared" {
+		t.Fatalf("budi saved %s", got)
+	}
+	// Nothing of a space stays in reach after leaving it.
+	p.Want(p.Call("POST", "/spaces/"+p.space+"/leave", p.budi, ""), 204, "")
+	if saved, all := found(p.budi, "/saved"), found(p.budi, "/links"); saved != own+" kyoto alone" || all != saved {
+		t.Fatalf("after leaving: %s and %s", saved, all)
+	}
+	p.Want(p.Call("GET", "/links", "", ""), 401, "signed_out")
+	p.Want(p.Call("GET", "/saved", "", ""), 401, "signed_out")
 }
 
 func TestWhoIsTold(t *testing.T) {
@@ -288,12 +401,9 @@ func TestWhoIsTold(t *testing.T) {
 	p.Send(p.alya, p.space, 2, pixar, "")
 	told("link")
 
-	note := func(token, text string) {
-		p.Want(p.Call("PUT", p.path("/"+apitest.ID(1)+"/note"), token, fmt.Sprintf(`{"text":%q}`, text)), 200, "")
-	}
-	note(p.budi, "love this")
+	p.Want(p.note(p.budi, 1, 11, "love this"), 200, "")
 	told("note")
-	note(p.budi, "love this!")
-	note(p.alya, "start at 4:35")
+	p.Want(p.note(p.budi, 1, 11, "love this"), 200, "")
+	p.Want(p.Call("PATCH", p.path("/"+apitest.ID(1)+"/notes/"+apitest.ID(11)), p.budi, `{"text":"love this!"}`), 200, "")
 	told("") // corrections are no news
 }

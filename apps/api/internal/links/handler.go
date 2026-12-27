@@ -22,39 +22,44 @@ type handler struct {
 	log *slog.Logger
 }
 
-// Routes returns the routes under /spaces/{spaceID}: the ones a closed space
-// refuses to write through, and the ones it always accepts. perPerson limits
-// sending, because a link makes this server call another site.
-func Routes(svc *Service, perPerson func(http.Handler) http.Handler, log *slog.Logger) (inside, always func(chi.Router)) {
+// Routes returns the routes under /spaces/{spaceID}, and the ones that look in
+// all spaces of the signed-in person. perPerson limits sending, because a link
+// makes this server call another site.
+func Routes(svc *Service, perPerson func(http.Handler) http.Handler, log *slog.Logger) (inside, across func(chi.Router)) {
 	h := &handler{svc: svc, log: log}
 	inside = func(r chi.Router) {
 		r.Get("/links", h.list)
 		r.With(perPerson).Post("/links", h.add)
-		r.With(h.requireID).Get("/links/{linkID}", h.get)
-		r.With(h.requireID).Put("/links/{linkID}/seen", h.see)
-		r.With(h.requireID).Put("/links/{linkID}/note", h.writeNote)
-		r.With(h.requireID).Put("/links/{linkID}/saved", h.save)
-		r.With(h.requireID).Delete("/links/{linkID}/saved", h.unsave)
-		r.With(h.requireID).Post("/links/{linkID}/tags", h.addTag)
-		r.With(h.requireID).Delete("/links/{linkID}/tags/{tagID}", h.removeTag)
-		r.Get("/saved", h.listSaved)
+		r.With(h.requireIDs).Get("/links/{linkID}", h.get)
+		r.With(h.requireIDs).Delete("/links/{linkID}", h.delete)
+		r.With(h.requireIDs).Put("/links/{linkID}/seen", h.see)
+		r.With(h.requireIDs).Post("/links/{linkID}/notes", h.addNote)
+		r.With(h.requireIDs).Patch("/links/{linkID}/notes/{noteID}", h.editNote)
+		r.With(h.requireIDs).Delete("/links/{linkID}/notes/{noteID}", h.deleteNote)
+		r.With(h.requireIDs).Put("/links/{linkID}/saved", h.save)
+		r.With(h.requireIDs).Delete("/links/{linkID}/saved", h.unsave)
+		r.With(h.requireIDs).Post("/links/{linkID}/tags", h.addTag)
+		r.With(h.requireIDs).Delete("/links/{linkID}/tags/{tagID}", h.removeTag)
+		r.Get("/notes", h.recentNotes)
 		r.Get("/tags", h.listTags)
-		r.Patch("/tags/{tagID}", h.renameTag)
-		r.Delete("/tags/{tagID}", h.deleteTag)
+		r.With(h.requireIDs).Patch("/tags/{tagID}", h.renameTag)
+		r.With(h.requireIDs).Delete("/tags/{tagID}", h.deleteTag)
 	}
-	always = func(r chi.Router) {
-		r.With(h.requireID).Delete("/links/{linkID}", h.delete)
-		r.With(h.requireID).Delete("/links/{linkID}/note", h.deleteNote)
+	across = func(r chi.Router) {
+		r.Get("/links", h.listEverywhere)
+		r.Get("/saved", h.listSaved)
 	}
-	return inside, always
+	return inside, across
 }
 
-// requireID answers 404 for anything that cannot be a link's ID.
-func (h *handler) requireID(next http.Handler) http.Handler {
+// requireIDs answers 404 for anything in the address that cannot be an ID.
+func (h *handler) requireIDs(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !spaces.IsID(chi.URLParam(r, "linkID")) {
-			h.fail(w, "read link", ErrNotFound)
-			return
+		for _, name := range []string{"linkID", "noteID", "tagID"} {
+			if id := chi.URLParam(r, name); id != "" && !spaces.IsID(id) {
+				h.fail(w, "read address", ErrNotFound)
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -74,7 +79,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list links", err)
 		return
 	}
-	// With the person in it: the two see different answers at one address.
+	// With the person in it: everyone sees another answer at this address.
 	tag := `"` + version + "." + userID + `"`
 	w.Header().Set("ETag", tag)
 	// A proxy that compresses the answer puts W/ in front of the tag.
@@ -83,8 +88,19 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	page, err := h.svc.List(r.Context(), spaceID, userID, filter(r))
+	h.answer(w, "list links", http.StatusOK, page, err)
+}
+
+// listEverywhere looks in all spaces of the person.
+func (h *handler) listEverywhere(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.List(r.Context(), "", auth.UserID(r.Context()), filter(r))
+	h.answer(w, "list links everywhere", http.StatusOK, page, err)
+}
+
+func filter(r *http.Request) Filter {
 	q := r.URL.Query()
-	page, err := h.svc.List(r.Context(), spaceID, userID, Filter{
+	return Filter{
 		Unseen: q.Get("unseen") == "true",
 		From:   q.Get("from"),
 		Type:   q.Get("type"),
@@ -92,8 +108,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		Search: q.Get("q"),
 		Count:  q.Get("count") == "true",
 		Cursor: q.Get("cursor"),
-	})
-	h.answer(w, "list links", http.StatusOK, page, err)
+	}
 }
 
 func (h *handler) add(w http.ResponseWriter, r *http.Request) {
@@ -116,20 +131,42 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 	h.withLink(w, r, "read link", h.svc.Get)
 }
 
-func (h *handler) deleteNote(w http.ResponseWriter, r *http.Request) {
-	h.withLink(w, r, "delete note", h.svc.DeleteNote)
+func (h *handler) recentNotes(w http.ResponseWriter, r *http.Request) {
+	spaceID, userID, _ := ids(r)
+	notes, err := h.svc.RecentNotes(r.Context(), spaceID, userID)
+	h.answer(w, "list notes", http.StatusOK, map[string]any{"notes": notes}, err)
 }
 
-func (h *handler) writeNote(w http.ResponseWriter, r *http.Request) {
+func (h *handler) addNote(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Text *string `json:"text"`
+		ID   string `json:"id"`
+		Text string `json:"text"`
 	}
-	if !decode(w, r, &req) || req.Text == nil {
-		h.fail(w, "write note", ErrBadInput)
+	if !decode(w, r, &req) {
+		h.fail(w, "add note", ErrBadInput)
 		return
 	}
-	h.withLink(w, r, "write note", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
-		return h.svc.WriteNote(ctx, spaceID, userID, linkID, *req.Text)
+	h.withLink(w, r, "add note", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+		return h.svc.AddNote(ctx, spaceID, userID, linkID, req.ID, req.Text)
+	})
+}
+
+func (h *handler) editNote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if !decode(w, r, &req) {
+		h.fail(w, "edit note", ErrBadInput)
+		return
+	}
+	h.withLink(w, r, "edit note", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+		return h.svc.EditNote(ctx, spaceID, userID, linkID, chi.URLParam(r, "noteID"), req.Text)
+	})
+}
+
+func (h *handler) deleteNote(w http.ResponseWriter, r *http.Request) {
+	h.withLink(w, r, "delete note", func(ctx context.Context, spaceID, userID, linkID string) (Link, error) {
+		return h.svc.DeleteNote(ctx, spaceID, userID, linkID, chi.URLParam(r, "noteID"))
 	})
 }
 
@@ -182,8 +219,10 @@ func (h *handler) fail(w http.ResponseWriter, doing string, err error) {
 		server.WriteError(w, http.StatusConflict, "tag_exists", "You already have a tag with this name.")
 	case errors.Is(err, ErrManyTags):
 		server.WriteError(w, http.StatusConflict, "too_many_tags", "A link can have 20 tags, and a space 500.")
+	case errors.Is(err, ErrManyNotes):
+		server.WriteError(w, http.StatusConflict, "too_many_notes", "A link can have 200 notes.")
 	case errors.Is(err, ErrTakenID):
-		server.WriteError(w, http.StatusConflict, "id_taken", "Another link has this ID.")
+		server.WriteError(w, http.StatusConflict, "id_taken", "This ID is in use already.")
 	case errors.Is(err, ErrBadInput):
 		server.WriteError(w, http.StatusBadRequest, "bad_request", "The request is missing something or is not valid.")
 	default:
