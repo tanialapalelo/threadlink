@@ -43,7 +43,9 @@ const matches = `
 	AND NOT EXISTS (
 	    SELECT 1 FROM unnest($7::text[]) word
 	    WHERE NOT (l.title ILIKE word OR l.domain ILIKE word
-	               OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.text ILIKE word)))`
+	               OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.text ILIKE word)
+	               OR EXISTS (SELECT 1 FROM link_tags lt JOIN tags t ON t.id = lt.tag_id
+	                          WHERE lt.link_id = l.id AND t.name ILIKE word)))`
 
 // where picks the scope for a space ID, which is empty for all spaces.
 func where(spaceID string) string {

@@ -114,6 +114,7 @@ func TestSearch(t *testing.T) {
 	p.Send(p.alya, p.space, 1, "https://kyotojournal.com/november", "the Arashiyama section")
 	p.Send(p.budi, p.space, 2, "https://open.spotify.com/episode/cafe", "the owner trained in Kyoto, 100% worth it")
 	p.Send(p.budi, p.space, 3, pixar, "")
+	p.Want(p.Call("POST", p.path("/"+apitest.ID(3)+"/tags"), p.budi, `{"name":"film night"}`), 200, "")
 	p.DoJobs()
 
 	me, other := p.Me(p.alya), p.Me(p.budi)
@@ -122,6 +123,7 @@ func TestSearch(t *testing.T) {
 		"q=KYOTO+arashiyama":       "1", // words in different places
 		"q=kyoto+ramen":            "",
 		"q=spotify":                "2",
+		"q=night+pixar":            "3", // a tag and the title
 		"q=100%25":                 "2",
 		"q=%25":                    "2", // a character, not "anything"
 		"q=_":                      "",
