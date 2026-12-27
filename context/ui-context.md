@@ -1,64 +1,57 @@
 # ThreadLink: UI Context
 
-Status: Redesigned 2026-12-05 (v2, approved). Full rationale, mockups and open items are in `docs/superpowers/specs/2026-12-05-ui-design-v2-design.md`; reference mockups are in `docs/superpowers/specs/mockups/v2-*.html`. The remaining screens, their states and their texts are in `docs/superpowers/specs/2026-12-23-screens-design.md`, with mockups in `v3-*.html`; where the two differ, the newer one wins. This replaces the 2026-07-08 system (Inter, 700 headlines, white cards, pill buttons, 420px web column). One design serves web now and mobile later, through shared tokens.
+Status: New look, approved 2026-12-27. It replaces the design of 2026-12-05 and its mockups. Why, and which screens there are: `docs/superpowers/specs/2026-12-27-group-spaces-and-saas-design.md`. One design serves web now and mobile later, through shared tokens.
 
-Character: calm, exact, a little warm. A utility for two people, not a romance app. Notes (the sender's context) are the most prominent content; everything else stays quiet.
+Character: a tool people trust with their work and their family. Clear, dense enough to use a large screen, quiet around the content. The pictures of the links bring the colour; the interface itself is white, dark blue and one accent.
 
 ## Color tokens
 
-| Token | Value | Use |
-|---|---|---|
-| `bg` | `#F6F4EF` | App background (warm neutral) |
-| `surface` | `#FFFFFF` | Inputs, preview box, fields inside sheets |
-| `line` | `#E4E0D6` | Hairlines between rows, around inputs |
-| `ink` | `#201D18` | Primary text, primary button fill |
-| `muted` | `#6B6559` | Secondary text, timestamps, metadata |
-| `person-first` | `#B4532A` | Terracotta, first member of a pair (the creator) |
-| `person-second` | `#5E7A55` | Sage, second member |
-| `hit` | `#F0DFC0` | Behind matching words in search |
-| `notice` | `#ECE7DB` | Banner under the header |
-| `placeholder` | `#E9E5DB` | Loading shapes |
-| `tile` | `#E4E0D6` | Tile for a link without a picture |
-| `control-off` | `#8A8272` | A switch that is off |
-| `disabled` | `#DCD7CB` | Button that cannot be pressed yet |
-| `scrim` | `rgba(32,29,24,0.35)` | Behind sheets and dialogs |
+The values are in `packages/design-tokens/tokens.json`. `app/tokens.test.ts` checks that the pairs below have the contrast small text needs.
 
-Person colors are assigned by role, not by name, and are used only for non-text marks (2px rule beside a note, unseen dot, avatar ring) because contrast against `bg` is about 4.3 to 4.5 to 1. Note text itself is `ink`. Light theme only in v1.
+| Token | Use |
+|---|---|
+| `bg`, `soft` | Page and surfaces; quiet areas, hover, the page behind panels |
+| `line`, `field` | Hairlines around cards and rows; borders of inputs |
+| `ink`, `muted` | Text; secondary text and metadata |
+| `side`, `side-text`, `side-muted` | The dark sidebar of a computer |
+| `accent`, `accent-strong` | The one primary button, its hover, focus ring, unread marks |
+| `accent-soft`, `accent-ink` | Selected filter and page; links in text |
+| `danger`, `danger-strong` | Only the button that deletes or removes, and error text |
+| `hit` | Behind matching words in search |
+| `placeholder`, `control-off`, `disabled`, `scrim` | Loading shapes; a switch that is off; a disabled button; behind dialogs |
+| `person-1` … `person-8` | Behind the initial of a person or space |
+
+A person has the same colour everywhere in a space (`lib/colour.ts`). Colour is never the only sign: the name is always there too. Light theme only.
 
 ## Typography
 
-- Fraunces (400, 500): space name, screen titles, link title in the detail pane, all notes.
-- Instrument Sans (400, 500): everything else.
-- No 700 weights, no all caps, sentence case. Indicative scale at real size: headline 28/32, note 18/24 (list rows 16/22), title 15 to 16 / 500, body 15, caption 13.
-- Self-hosted via `next/font` on web, `expo-font` on mobile.
+- Geist for everything, 400, 500 and 600. Served from our own site with `next/font`.
+- Sizes: `hero` 40 (sign-in only), `headline` 24, `title` 18, `card` 15, `body` 14, `caption` 13, `small` 12. What people type is 16 on a phone, or Safari zooms in.
+- Sentence case, no all caps, no italic. Numbers that line up use `tabular-nums`.
 
 ## Shape, depth, spacing, icons
 
-- Radius: 6 small controls, 8 inputs and buttons, 20 top of a bottom sheet, 12 desktop frame. No pill buttons and no cards: structure comes from hairlines.
-- Only shadow: the bottom sheet (neutral, soft). Dialog scrim `rgba(32,29,24,0.35)` on desktop.
-- 4px spacing grid. Rows at least 56px tall.
-- Icons: Lucide, 1.5 stroke, color follows its text role.
+- Radius: 6 tags, 8 buttons and inputs, 12 cards and panels, 16 sheets and dialogs.
+- Depth comes from hairlines. Only what floats over the page has a shadow.
+- 4px grid. Controls are at least 44px for a finger, 36px or more for a mouse from `desk`.
+- Lucide icons, one stroke width, in the colour of the text beside them.
 
-## Components and layout
+## Layout
 
-- Feed row: meta line (sender, relative time), sender note in serif with a 2px person-color rule (two-line clamp), then thumbnail + title + domain. Unseen dot at the left edge until the recipient opens the detail.
-- Header: space name in serif, a search button at the right. Segments: All, Unseen (with its count), Tags. Saved is a tab, not a segment. A "Paste a link" field is always visible under the list; the app never reads the clipboard by itself.
-- Mobile (below 900px, including web on a phone): single column, bottom tab bar (Feed, Saved, Pair), no floating button, full-screen link detail, bottom sheet for adding a link.
-- Desktop (900px and up): three panes: navigation rail, feed list, detail pane (large thumbnail, title, domain, shared by, "Open in <app>", Save, Add tag, notes, field for your own note). Adding a link is a centered dialog.
-- First run is at most three steps: sign in (Google only in v1), name the space (optional), invite. Invites are accepted on the web at `/join/<code>`.
+- **Computer (`desk`, 900px and up):** a dark sidebar with the main pages and the spaces, each with its unread count. The content uses the whole width: cards fill as many columns as fit. An open link is a panel at the right, beside the list. From `wide` (1400px) the latest notes and members are at the right when no link is open.
+- **Phone:** one column, a bar at the bottom with Add link in the middle, dialogs as sheets from the bottom. An open link takes the place of the list.
+- **A list** is cards or rows. The choice is kept on the device. Filters are in the address, so Back and a shared address work.
+- **A card:** picture, title, site, the first note with who wrote it, sender and time. A link without a picture shows the initial of its site.
+- Check every screen with much content and with almost none: one link, one person.
 
 ## Copy
 
-English first, all strings in one message file (`en.json`) referenced by key, so Indonesian can be added later. Plain and specific: no exclamation marks, no greeting headlines, no emoji, no hype words, no unverifiable claims, no trailing periods on labels and buttons, sentence case.
-
-## Component library and tokens
-
-NativeWind (Tailwind syntax) with custom components on mobile, Tailwind v4 on web, no third-party kit. Tokens are defined once in `packages/design-tokens/tokens.json`, and a small Node script generates a CSS file for web and a theme object for Expo. Web and mobile share tokens and API types, not necessarily components.
+English first, all texts in `apps/web/messages/en.json`, so Indonesian can be added later. Plain and specific: no exclamation marks, no emoji, no hype words, no claims that cannot be checked, no period after labels and buttons. A button says what it does ("Delete link", "Remove Ardi").
 
 ## Destructive actions
 
-No red. The button says exactly what it does ("Delete link"), in ink, and focus starts on the safe button.
+A question first, in a dialog that says what is lost and for whom. Focus starts on the safe button. The button that does it is `danger`.
 
-## Follow-up
+## Component library
 
-After the main screens are built, run one `unslop` audit pass against this document.
+Own components with Tailwind v4 on web, no third-party kit. A script makes `app/tokens.css` from `tokens.json`. `/parts` shows the shared parts when `SHOW_PARTS=true`.

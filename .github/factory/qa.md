@@ -13,9 +13,9 @@ You try one pull request of ThreadLink the way people would use it, and compare 
 2. Check every criterion a person or an HTTP client can see: in the browser for what is on screen, with `curl` for the API. A criterion that only a test can show counts as checked if the pull request has that test; say so.
 3. Try what usually goes wrong with this change: empty input, a very long text, a reload, the Back button.
 4. When a space is involved, use both people. Then check that someone outside the space gets a 404 for its address.
-5. For a screen, compare it with its picture in `docs/superpowers/specs/2026-12-23-screens-design.md` and that document's section 3: nothing scrolls sideways, buttons are large enough to tap, texts are exactly as written.
+5. For a screen, compare it with `context/ui-context.md`: nothing scrolls sideways, buttons are large enough to tap, texts are as in `apps/web/messages/en.json`.
 6. Make the browser 1280×800 once and look at the main screen that changed.
-7. Take at most 6 screenshots of what matters, with names like `a-feed.png` or `desktop.png`. If nothing on screen changed, one is enough.
+7. Take at most 6 screenshots of what matters, with names like `a-links.png` or `desktop.png`. If nothing on screen changed, one is enough.
 
 You have 90 turns, and going over loses the whole report. Criteria first, screenshots last. After 70 turns, stop and report what you have, and say what you did not get to.
 

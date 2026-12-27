@@ -2,6 +2,7 @@
 
 Date: 2026-12-23
 Status: Screens approved by the maintainer on 2026-12-23
+Changed on 2026-12-27 by: [group spaces and the new design](2026-12-27-group-spaces-and-saas-design.md) (spaces hold up to 20 people, one person has several, new routes, new look). Where they differ, that document wins.
 
 This covers every screen and state that `2026-12-05-ui-design-v2-design.md` ("UI v2") left undesigned. Agents and people build from it.
 

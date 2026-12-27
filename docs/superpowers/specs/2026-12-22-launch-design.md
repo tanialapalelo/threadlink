@@ -2,6 +2,7 @@
 
 Date: 2026-12-22
 Status: Approved by the maintainer on 2026-12-22. Changed on 2026-12-23: the landing page moved to its own repository, and the missing screens are designed (section 15 lists the changes)
+Changed on 2026-12-27 by: [group spaces and the new design](2026-12-27-group-spaces-and-saas-design.md) (spaces hold up to 20 people, one person has several, new routes, new look). Where they differ, that document wins.
 
 This spec takes ThreadLink from "sign-in is two-thirds built" to a public beta. It builds on the existing code; it is not a rewrite. Where it disagrees with an older document, this one wins, and ticket 01 updates the older document.
 

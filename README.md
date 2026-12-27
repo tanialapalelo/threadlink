@@ -1,8 +1,8 @@
 # ThreadLink
 
-A shared inbox for the links two people send each other. Each link keeps the reason it was sent, so both can find it again instead of losing it in a chat.
+A shared place for the links a group sends each other: a couple, a family, friends, a team. Each link keeps the reason it was sent, so everybody can find it again instead of losing it in a chat.
 
-Status: in development. What is planned is in [the launch design](docs/superpowers/specs/2026-12-22-launch-design.md).
+Status: in development. What is planned is in [the launch design](docs/superpowers/specs/2026-12-22-launch-design.md), changed by [group spaces and the new design](docs/superpowers/specs/2026-12-27-group-spaces-and-saas-design.md).
 
 ## Run it
 
