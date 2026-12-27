@@ -188,8 +188,9 @@ func (s *Service) RemoveDevice(ctx context.Context, userID, endpoint string) err
 }
 
 // Notify is the job for an event. First it makes a job for each person who
-// should hear about it, so one of them never holds up or repeats another. Such
-// a job sends the message to that person's devices. Messages in quiet hours are
+// should hear about it, so one that fails is tried again without repeating the
+// others. Only if the API stops right after making them can they come twice.
+// Such a job sends the message to that person's devices. Messages in quiet hours are
 // dropped: the unseen mark covers them.
 func (s *Service) Notify(ctx context.Context, payload json.RawMessage, _ bool) error {
 	if s.from == nil {

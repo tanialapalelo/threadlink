@@ -182,8 +182,8 @@ func (r repository) rename(ctx context.Context, spaceID, name string) error {
 }
 
 // Touch records that something in the space changes, and refuses if the space
-// is gone. Call it first in the transaction of every write: it also makes
-// writes to one space take turns.
+// is gone. It also makes writes to one space take turns, so it or TouchAs comes
+// first in the transaction of every write.
 func Touch(ctx context.Context, q db.Querier, spaceID string) error {
 	res, err := q.ExecContext(ctx, `UPDATE spaces SET changed_at = clock_timestamp() WHERE id = $1`, spaceID)
 	if err != nil {
@@ -195,6 +195,19 @@ func Touch(ctx context.Context, q db.Querier, spaceID string) error {
 	}
 	if n == 0 {
 		return ErrNotFound
+	}
+	return nil
+}
+
+// TouchAs is Touch for a write by userID. It also refuses if they are not a
+// member anymore: they may have been removed while waiting for their turn. That
+// is a statement of its own, since one that waited still reads the old state.
+func TouchAs(ctx context.Context, q db.Querier, spaceID, userID string) error {
+	if err := Touch(ctx, q, spaceID); err != nil {
+		return err
+	}
+	if in, err := (repository{db: q}).isMember(ctx, spaceID, userID); err != nil || !in {
+		return errors.Join(err, ErrNotFound)
 	}
 	return nil
 }

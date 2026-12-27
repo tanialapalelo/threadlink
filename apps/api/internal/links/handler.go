@@ -55,8 +55,10 @@ func Routes(svc *Service, perPerson func(http.Handler) http.Handler, log *slog.L
 // requireIDs answers 404 for anything in the address that cannot be an ID.
 func (h *handler) requireIDs(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range []string{"linkID", "noteID", "tagID"} {
-			if id := chi.URLParam(r, name); id != "" && !spaces.IsID(id) {
+		inPath := chi.RouteContext(r.Context()).URLParams
+		for i, name := range inPath.Keys {
+			// Also the empty one of "links//notes". The rest of the path is "*".
+			if name != "*" && !spaces.IsID(inPath.Values[i]) {
 				h.fail(w, "read address", ErrNotFound)
 				return
 			}

@@ -58,13 +58,13 @@ func (s *Service) RemoveTag(ctx context.Context, spaceID, userID, linkID, tagID 
 }
 
 // RenameTag changes a tag on all its links.
-func (s *Service) RenameTag(ctx context.Context, spaceID, tagID, name string) error {
+func (s *Service) RenameTag(ctx context.Context, spaceID, userID, tagID, name string) error {
 	name, err := cleanTag(name)
 	if err != nil {
 		return err
 	}
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		return r.renameTag(ctx, spaceID, tagID, name)
@@ -72,9 +72,9 @@ func (s *Service) RenameTag(ctx context.Context, spaceID, tagID, name string) er
 }
 
 // DeleteTag takes a tag off every link. The links stay.
-func (s *Service) DeleteTag(ctx context.Context, spaceID, tagID string) error {
+func (s *Service) DeleteTag(ctx context.Context, spaceID, userID, tagID string) error {
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		return r.deleteTag(ctx, spaceID, tagID)
@@ -282,13 +282,13 @@ func (h *handler) renameTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, r, "rename tag", func(ctx context.Context, spaceID, _, _ string) error {
-		return h.svc.RenameTag(ctx, spaceID, chi.URLParam(r, "tagID"), name)
+		return h.svc.RenameTag(ctx, spaceID, auth.UserID(ctx), chi.URLParam(r, "tagID"), name)
 	})
 }
 
 func (h *handler) deleteTag(w http.ResponseWriter, r *http.Request) {
 	h.done(w, r, "delete tag", func(ctx context.Context, spaceID, _, _ string) error {
-		return h.svc.DeleteTag(ctx, spaceID, chi.URLParam(r, "tagID"))
+		return h.svc.DeleteTag(ctx, spaceID, auth.UserID(ctx), chi.URLParam(r, "tagID"))
 	})
 }
 

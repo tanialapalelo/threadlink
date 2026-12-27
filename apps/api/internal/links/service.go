@@ -107,7 +107,7 @@ type Page struct {
 	Links []Link `json:"links"`
 	// Next asks for the page after this one. Nil on the last page.
 	Next   *string `json:"next"`
-	Unseen int     `json:"unseen"` // in the whole space
+	Unseen int     `json:"unseen"` // without the filters
 	// Total counts the matches on every page, and TotalAnywhere the ones that
 	// match the words with no other filter. Only for a search.
 	Total         *int `json:"total,omitempty"`
@@ -258,7 +258,7 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 
 	var link Link
 	err = s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		added, err := r.insert(ctx, spaceID, userID, n.ID, preview, !complete)
@@ -304,7 +304,7 @@ func (s *Service) Add(ctx context.Context, spaceID, userID string, n NewLink) (L
 // of the space.
 func (s *Service) Delete(ctx context.Context, spaceID, userID, linkID string) error {
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		owner, err := spaces.IsOwner(ctx, r.db, spaceID, userID)
@@ -324,7 +324,7 @@ func (s *Service) See(ctx context.Context, spaceID, userID, linkID string) error
 		return err
 	}
 	return s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		return r.see(ctx, userID, linkID)
@@ -395,7 +395,7 @@ func (s *Service) DeleteNote(ctx context.Context, spaceID, userID, linkID, noteI
 func (s *Service) change(ctx context.Context, spaceID, userID, linkID string, fn func(repository, Link) error) (Link, error) {
 	var link Link
 	err := s.inTx(ctx, func(r repository) error {
-		if err := spaces.Touch(ctx, r.db, spaceID); err != nil {
+		if err := spaces.TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		before, err := r.get(ctx, spaceID, userID, linkID)

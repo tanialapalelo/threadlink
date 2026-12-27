@@ -178,7 +178,7 @@ func (s *Service) Rename(ctx context.Context, spaceID, userID, name string) (Spa
 	}
 	var space Space
 	err = s.inTx(ctx, func(r repository) error {
-		if err := Touch(ctx, r.db, spaceID); err != nil {
+		if err := TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		if err := r.rename(ctx, spaceID, name); err != nil {
@@ -231,7 +231,7 @@ func (s *Service) Remove(ctx context.Context, spaceID, userID, memberID string) 
 func (s *Service) asOwner(ctx context.Context, spaceID, userID string, fn func(repository) error) (Space, error) {
 	var space Space
 	err := s.inTx(ctx, func(r repository) error {
-		if err := Touch(ctx, r.db, spaceID); err != nil {
+		if err := TouchAs(ctx, r.db, spaceID, userID); err != nil {
 			return err
 		}
 		is, err := IsOwner(ctx, r.db, spaceID, userID)

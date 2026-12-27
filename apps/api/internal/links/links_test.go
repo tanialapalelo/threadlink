@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"threadlink/api/internal/apitest"
 	"threadlink/api/internal/links"
@@ -406,4 +407,69 @@ func TestWhoIsTold(t *testing.T) {
 	p.Want(p.note(p.budi, 1, 11, "love this"), 200, "")
 	p.Want(p.Call("PATCH", p.path("/"+apitest.ID(1)+"/notes/"+apitest.ID(11)), p.budi, `{"text":"love this!"}`), 200, "")
 	told("") // corrections are no news
+}
+
+func TestAWriteThatWaitedWhileItsAuthorWasRemoved(t *testing.T) {
+	p := newPair(t)
+	p.Send(p.budi, p.space, 1, plain, "")
+	p.Send(p.alya, p.space, 2, plain, "")
+	p.Want(p.Call("POST", p.path("/"+apitest.ID(1)+"/tags"), p.alya, `{"name":"travel"}`), 200, "")
+	tag := "/spaces/" + p.space + "/tags/" + p.link(p.alya, 1).Tags[0].ID
+	writes := [][3]string{
+		{"PATCH", "/spaces/" + p.space, `{"name":"Mine now"}`},
+		{"POST", "/spaces/" + p.space + "/invite", ""},
+		{"PATCH", tag, `{"name":"gone"}`},
+		{"DELETE", tag, ""},
+		{"DELETE", p.path("/" + apitest.ID(1)), ""},
+		{"PUT", p.path("/" + apitest.ID(2) + "/seen"), ""},
+		{"POST", p.path("/" + apitest.ID(2) + "/notes"), `{"id":"` + apitest.ID(11) + `","text":"x"}`},
+	}
+
+	// Another write has the space, and takes Budi out of it.
+	tx, err := p.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE spaces SET changed_at = now() WHERE id = $1`, p.space); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`UPDATE space_members SET left_at = now() WHERE space_id = $1 AND user_id = $2`, p.space, p.Me(p.budi)); err != nil {
+		t.Fatal(err)
+	}
+	answers := make([]apitest.Response, len(writes))
+	var wg sync.WaitGroup
+	for i, w := range writes {
+		wg.Go(func() { answers[i] = p.Call(w[0], w[1], p.budi, w[2]) })
+	}
+	// Asked outside the transaction, which would see the same answer every time.
+	for waiting, tries := 0, 0; waiting < len(writes); tries++ {
+		if tries > 500 {
+			t.Fatal("the writes never waited")
+		}
+		time.Sleep(10 * time.Millisecond)
+		if err := p.DB.QueryRow(`SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	for i, w := range writes {
+		if answers[i].Status != 404 {
+			t.Errorf("%s %s: got %d %s, want 404", w[0], w[1], answers[i].Status, answers[i].Raw)
+		}
+	}
+	if tags := p.link(p.alya, 1).Tags; len(tags) != 1 || tags[0].Name != "travel" {
+		t.Errorf("tags are %v", tags)
+	}
+}
+
+func TestAnEmptyIDIsNotFound(t *testing.T) {
+	p := newPair(t)
+	p.Want(p.Call("POST", p.path("//notes"), p.budi, `{"id":"`+apitest.ID(11)+`","text":"x"}`), 404, "not_found")
+	p.Want(p.Call("POST", p.path("//tags"), p.budi, `{"name":"x"}`), 404, "not_found")
+	p.Want(p.Call("PUT", p.path("//seen"), p.budi, ""), 404, "not_found")
 }

@@ -99,7 +99,8 @@ func (r repository) devices(ctx context.Context, userID, serverKey string) ([]de
 }
 
 // happened is an event that still holds: who did it is in the space, and the
-// link and note are there. $1 to $4 are the link, space, actor and note.
+// link and note are there. Who joined after it is not told. $1 to $4 are the
+// link, space, actor and note.
 const happened = `
 	FROM links l
 	JOIN spaces s ON s.id = l.space_id
@@ -107,7 +108,9 @@ const happened = `
 	JOIN users actor ON actor.id = me.user_id
 	JOIN space_members other ON other.space_id = s.id AND other.user_id <> $3 AND other.left_at IS NULL
 	WHERE l.id = $1 AND l.space_id = $2
-	  AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM notes n WHERE n.id = $4 AND n.link_id = l.id AND n.author_id = $3))`
+	  AND CASE WHEN $4::uuid IS NULL THEN other.joined_at <= l.created_at
+	      ELSE EXISTS (SELECT 1 FROM notes n WHERE n.id = $4 AND n.link_id = l.id AND n.author_id = $3
+	                   AND other.joined_at <= n.created_at) END`
 
 func (e Event) args() []any {
 	var note any

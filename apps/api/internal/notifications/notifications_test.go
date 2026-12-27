@@ -172,7 +172,7 @@ func TestWhoIsTold(t *testing.T) {
 			t.Fatal(err)
 		}
 		if slot > 0 {
-			f.exec(`INSERT INTO space_members (space_id, user_id, slot) VALUES ($1, $2, $3)`, f.event.SpaceID, id, slot)
+			f.exec(`INSERT INTO space_members (space_id, user_id, slot, joined_at) VALUES ($1, $2, $3, now() - interval '1 day')`, f.event.SpaceID, id, slot)
 		}
 		f.addDevice(id, "/"+name)
 		return id
@@ -182,6 +182,12 @@ func TestWhoIsTold(t *testing.T) {
 	sari := person("sari", 3)
 	person("outsider", 0)
 	f.want(f.event, "/ardi,/sari")
+	// Joined while the message waited, so the link is not new to them.
+	f.exec(`UPDATE space_members SET joined_at = now() + interval '1 second' WHERE user_id = $1`, sari)
+	f.want(f.event, "/ardi")
+	f.want(f.note(f.maya), "/ardi")
+	f.exec(`DELETE FROM notes`)
+	f.exec(`UPDATE space_members SET joined_at = now() - interval '1 day' WHERE user_id = $1`, sari)
 
 	// A note on Maya's link is for Maya and who else wrote there.
 	f.want(f.note(f.ardi), "/maya")

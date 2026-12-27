@@ -82,3 +82,75 @@ func TestMigrateHidesPassword(t *testing.T) {
 		t.Fatalf("got %v, want an error without the password", err)
 	}
 }
+
+// Migration 9 changes rows that are there, so it is tried on some, both ways.
+func TestGroupSpacesKeepsWhatIsThere(t *testing.T) {
+	dsn := emptyDatabase(t)
+	if err := db.Migrate(dsn); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	run := func(query string) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step := func(name string) {
+		t.Helper()
+		text, err := os.ReadFile("../../migrations/000009_group_spaces." + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(string(text))
+	}
+	is := func(query, want string) {
+		t.Helper()
+		var got string
+		if err := conn.QueryRowContext(t.Context(), query).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s\ngot %q, want %q", query, got, want)
+		}
+	}
+
+	step("down")
+	run(`INSERT INTO users (id, test_name, email, name) VALUES
+	       ('00000000-0000-4000-8000-000000000001', 'a', '', 'Maya Putri'),
+	       ('00000000-0000-4000-8000-000000000002', 'b', '', 'Ardi Wijaya'),
+	       ('00000000-0000-4000-8000-000000000003', 'c', '', 'Sari');
+	     INSERT INTO spaces (id, name, closed_at) VALUES
+	       ('00000000-0000-4000-8000-000000000010', NULL, NULL),
+	       ('00000000-0000-4000-8000-000000000020', 'Trips', now());
+	     INSERT INTO space_members (space_id, user_id, slot, left_at) VALUES
+	       ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 1, NULL),
+	       ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000002', 2, NULL),
+	       ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000003', 1, NULL),
+	       ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000001', 2, now());
+	     INSERT INTO links (id, space_id, sender_id, url, domain, type, preview_pending) VALUES
+	       ('00000000-0000-4000-8000-000000000100', '00000000-0000-4000-8000-000000000010',
+	        '00000000-0000-4000-8000-000000000001', 'https://example.com', 'example.com', 'link', false);
+	     INSERT INTO notes (link_id, author_id, text) VALUES
+	       ('00000000-0000-4000-8000-000000000100', '00000000-0000-4000-8000-000000000001', 'one'),
+	       ('00000000-0000-4000-8000-000000000100', '00000000-0000-4000-8000-000000000002', 'two')`)
+
+	step("up")
+	is(`SELECT string_agg(name, ', ' ORDER BY id) FROM spaces`, "Maya & Ardi, Trips")
+	is(`SELECT count(*) FROM spaces WHERE closed_at IS NOT NULL`, "0")
+	is(`SELECT string_agg(text, ', ' ORDER BY text) FROM notes`, "one, two")
+	is(`SELECT count(DISTINCT id) FROM notes`, "2")
+
+	// Somebody left and another took the place, in a slot the old schema lacks.
+	run(`UPDATE space_members SET left_at = now() WHERE user_id = '00000000-0000-4000-8000-000000000002';
+	     INSERT INTO space_members (space_id, user_id, slot) VALUES
+	       ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000003', 3)`)
+	step("down")
+	is(`SELECT string_agg(slot::text, ',' ORDER BY slot) FROM space_members
+	    WHERE space_id = '00000000-0000-4000-8000-000000000010'`, "1,2")
+	step("up")
+}
