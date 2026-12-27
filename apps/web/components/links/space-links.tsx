@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/button";
 import { Empty } from "@/components/empty";
+import { askAboutNotifications } from "@/components/notifications/ask";
 import { linkCount, t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { useLinks } from "@/lib/use-links";
 import { spaceQuery, wordsOf, writeFilters, type Filters } from "./filters";
+import { LinkForm } from "./link-form";
 import { LinkList } from "./link-list";
 import { UnsentLinks, useUnsent } from "./unsent-links";
 
@@ -20,11 +22,7 @@ export function SpaceLinks({ filters }: { filters: Filters }) {
   const total = list.page?.total ?? 0;
   const address = writeFilters(filters);
 
-  let empty = (
-    <Empty title={t("links.empty")}>
-      <p className="mt-1">{t(space.members.length > 1 ? "links.empty.hint" : "links.empty.alone")}</p>
-    </Empty>
-  );
+  let empty = <FirstLink />;
   if (filters.q) empty = <NoMatch filters={filters} others={list.page?.total_anywhere ?? 0} />;
   else if (filters.unread) empty = <Empty title={t("links.empty.unread")} />;
   else if (query) empty = <Empty title={t("links.empty.filter")} />;
@@ -43,6 +41,20 @@ export function SpaceLinks({ filters }: { filters: Filters }) {
         wideWhenFew={!query}
       />
     </>
+  );
+}
+
+// The form itself, so that a new space has something to do in it.
+function FirstLink() {
+  const { space } = useSpace();
+  return (
+    <section className="mx-auto mt-2 max-w-[560px] desk:mt-10 desk:rounded-card desk:border desk:border-line desk:p-6">
+      <h2 className="text-title font-semibold">{t("links.empty")}</h2>
+      <p className="mt-0.5 mb-5 text-muted">
+        {t(space.members.length > 1 ? "links.empty.hint" : "links.empty.alone")}
+      </p>
+      <LinkForm spaceId={space.id} onSent={askAboutNotifications} />
+    </section>
   );
 }
 

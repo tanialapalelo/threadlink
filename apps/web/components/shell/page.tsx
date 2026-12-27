@@ -27,7 +27,7 @@ export function Page({ title, back, end, children }: Props) {
             <ArrowLeft aria-hidden strokeWidth={1.6} size={18} />
           </Link>
         )}
-        <h1 className={`min-w-0 truncate text-title font-semibold ${back ? "-ml-2" : ""}`}>{title}</h1>
+        <h1 className={`line-clamp-2 min-w-0 py-1 text-title font-semibold break-words ${back ? "-ml-2" : ""}`}>{title}</h1>
         {end && <div className="ml-auto flex shrink-0 items-center gap-2">{end}</div>}
       </header>
       <StaleBanner />

@@ -71,9 +71,12 @@ test("rows show the same links, and the choice stays", async () => {
   expect(localStorage.getItem("threadlink.list-view")).toBe("rows");
 });
 
-test("an empty space says what to do", async () => {
-  renderHome("", { [list]: () => json(200, aPage([])) });
-  expect(await screen.findByRole("heading", { name: "No links yet" })).toBeInTheDocument();
+test("an empty space has the form for the first link", async () => {
+  const api = renderHome("", { [list]: () => json(200, aPage([])), [send]: () => json(201, {}) });
+  expect(await screen.findByRole("heading", { name: "Send the first link" })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Link"), { target: { value: "example.com/a" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(api.calls(send)).toHaveLength(1));
   expect(screen.queryByRole("heading", { name: /^Invite people/ })).not.toBeInTheDocument();
 });
 
@@ -126,7 +129,7 @@ async function fillAndSend() {
 }
 
 test("sending passes the address, note and tags, and closes the sheet", async () => {
-  const api = renderHome("", { [list]: () => json(200, aPage([])), [send]: () => json(201, {}) });
+  const api = renderHome("", { [list]: () => json(200, aPage([aLink()])), [send]: () => json(201, {}) });
   await fillAndSend();
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   const body = JSON.parse(String(api.calls(send)[0][1]?.body));
@@ -134,7 +137,7 @@ test("sending passes the address, note and tags, and closes the sheet", async ()
 });
 
 test("a refused link says why, and keeps its ID for the next try", async () => {
-  const api = renderHome("", { [list]: () => json(200, aPage([])), [send]: () => json(400, { error: "bad_tag" }) });
+  const api = renderHome("", { [list]: () => json(200, aPage([aLink()])), [send]: () => json(400, { error: "bad_tag" }) });
   await fillAndSend();
   expect(await screen.findByRole("alert")).toHaveTextContent("A tag can have 30 characters.");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -145,7 +148,7 @@ test("a refused link says why, and keeps its ID for the next try", async () => {
 
 test("without a connection the link waits on this device, and is sent when it is back", async () => {
   const api = renderHome("", {
-    [list]: () => json(200, aPage([])),
+    [list]: () => json(200, aPage([aLink()])),
     [send]: () => Promise.reject(new TypeError("offline")),
   });
   await fillAndSend();
@@ -161,7 +164,7 @@ test("without a connection the link waits on this device, and is sent when it is
 test("a link still being sent when the sheet is closed is not lost, and the next sheet stays", async () => {
   let answer: (res: Response) => void = () => {};
   renderHome("", {
-    [list]: () => json(200, aPage([])),
+    [list]: () => json(200, aPage([aLink()])),
     [send]: () => new Promise<Response>((done) => (answer = done)),
   });
   await fillAndSend();
@@ -177,7 +180,7 @@ test("a link still being sent when the sheet is closed is not lost, and the next
 
 test("another address after a lost answer is another link; a new note takes the place of the one that arrived", async () => {
   const api = renderHome("", {
-    [list]: () => json(200, aPage([])),
+    [list]: () => json(200, aPage([aLink()])),
     [send]: () => json(502, {}),
     "PATCH /spaces/s1/links/l1/notes/n1": () => json(200, aLink()),
   });
