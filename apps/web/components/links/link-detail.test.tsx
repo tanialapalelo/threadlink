@@ -1,15 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { SpaceGate } from "@/app/(shell)/space-gate";
 import type { Space } from "@/lib/spaces";
-import { aLink, json, maya, spaceApi, together } from "@/test-helpers";
+import { aLink, aNote, asMember, json, renderInSpace, spaceApi, together } from "@/test-helpers";
 import { LinkDetail } from "./link-detail";
 
 const nav = vi.hoisted(() => ({ router: { replace: vi.fn(), back: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ linkId: "l1" }),
   useRouter: () => nav.router,
-  useSearchParams: () => new URLSearchParams("view=unseen"),
+  useSearchParams: () => new URLSearchParams("view=unread"),
 }));
 
 beforeEach(() => window.history.replaceState(null, ""));
@@ -20,14 +19,11 @@ afterEach(() => {
 
 const at = "/spaces/s1/links/l1";
 const empty = () => new Response(null, { status: 204 });
+const mine = aNote({ id: "n2", mine: true, author: { id: "u1", name: "Maya Putri" }, text: "Yes!" });
 
 function renderDetail(link = aLink(), routes: Parameters<typeof spaceApi>[1] = {}, space: Space = together) {
   const api = spaceApi(space, { [`GET ${at}`]: () => json(200, link), ...routes });
-  render(
-    <SpaceGate>
-      <LinkDetail list="/feed" />
-    </SpaceGate>,
-  );
+  renderInSpace(<LinkDetail />);
   return api;
 }
 
@@ -37,6 +33,7 @@ test("opening a link marks it as seen, and opens the site without telling it whe
   const open = screen.getByRole("link", { name: "Open in YouTube" });
   expect(open).toHaveAttribute("href", "https://www.youtube.com/watch?v=1");
   expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByRole("link", { name: "Close this link" })).toHaveAttribute("href", "/spaces/s1?view=unread");
   await waitFor(() => expect(api.calls(`PUT ${at}/seen`)).toHaveLength(1));
 });
 
@@ -49,7 +46,7 @@ test("an address that is not for the web gets no link", async () => {
 test("a link that is gone says so", async () => {
   renderDetail(aLink(), { [`GET ${at}`]: () => json(404, { error: "not_found" }) });
   expect(await screen.findByRole("heading", { name: "This link isn’t here anymore" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Go to the feed" })).toHaveAttribute("href", "/feed");
+  expect(screen.getByRole("link", { name: "See all links" })).toHaveAttribute("href", "/spaces/s1");
 });
 
 test("Save turns into Saved, and back when it failed", async () => {
@@ -60,25 +57,45 @@ test("Save turns into Saved, and back when it failed", async () => {
   expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
 });
 
-test("the sender’s note comes first, and your own can be written and emptied", async () => {
-  const theirs = { mine: false, text: "Page 12!" };
-  const written = aLink({ notes: [theirs, { mine: true, text: "Yes!" }] });
-  const api = renderDetail(aLink({ notes: [theirs] }), {
-    [`PUT ${at}/note`]: () => json(200, written),
-    [`DELETE ${at}/note`]: () => json(200, aLink({ notes: [theirs] })),
+test("says who has seen it", async () => {
+  renderDetail(aLink({ mine: true, seen_by: [{ id: "u2", name: "Ardi Wijaya" }] }));
+  expect(await screen.findByText(/^Seen by/)).toHaveTextContent("Seen byArdi Wijaya");
+});
+
+test("a reply is sent once, also when the first answer was lost", async () => {
+  const api = renderDetail(aLink({ notes: [aNote()] }), { [`POST ${at}/notes`]: () => json(502, {}) });
+  const field = await screen.findByLabelText("Reply to Weekend plans");
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: "Yes!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(field).toHaveValue("Yes!");
+
+  api.routes[`POST ${at}/notes`] = () => json(200, aLink({ notes: [aNote(), mine] }));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(field).toHaveValue(""));
+  const ids = api.calls(`POST ${at}/notes`).map(([, init]) => JSON.parse(String(init?.body)).id);
+  expect(ids[0]).toBe(ids[1]);
+});
+
+test("your own note can be changed, and somebody else’s only deleted by the owner", async () => {
+  const link = aLink({ notes: [aNote(), mine] });
+  const api = renderDetail(link, {
+    [`PATCH ${at}/notes/n2`]: () => json(200, link),
+    [`DELETE ${at}/notes/n1`]: () => json(200, aLink({ notes: [mine] })),
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Add your note" }));
-  fireEvent.change(screen.getByLabelText("Add your note"), { target: { value: "Yes!" } });
-  api.routes[`GET ${at}`] = () => json(200, written);
-  fireEvent.submit(screen.getByLabelText("Add your note").closest("form")!);
+  const notes = await screen.findByRole("region", { name: "Notes" });
+  expect(notes).toHaveTextContent(/Page 12!.*Yes!/);
+  expect(within(notes).getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+  fireEvent.click(within(notes).getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Your note"), { target: { value: "Better" } });
+  fireEvent.click(within(notes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(String(api.calls(`PATCH ${at}/notes/n2`)[0]?.[1]?.body)).toContain("Better"));
 
-  expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Notes" })).toHaveTextContent(/Page 12!.*Yes!/);
-
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.change(screen.getByLabelText("Add your note"), { target: { value: " " } });
-  fireEvent.submit(screen.getByLabelText("Add your note").closest("form")!);
-  await waitFor(() => expect(api.calls(`DELETE ${at}/note`)).toHaveLength(1));
+  fireEvent.click(await within(notes).findByRole("button", { name: "Delete the note by Ardi" }));
+  expect(api.calls(`DELETE ${at}/notes/n1`)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Delete note" }));
+  await waitFor(() => expect(api.calls(`DELETE ${at}/notes/n1`)).toHaveLength(1));
 });
 
 test("tags are added and removed in place", async () => {
@@ -87,39 +104,26 @@ test("tags are added and removed in place", async () => {
     [`POST ${at}/tags`]: () => json(200, aLink({ tags: [travel, { id: "t2", name: "food" }] })),
     [`DELETE ${at}/tags/t1`]: () => json(200, aLink()),
   });
-  expect(await screen.findByRole("link", { name: "travel" })).toHaveAttribute("href", "/feed?tag=t1");
+  expect(await screen.findByRole("link", { name: "travel" })).toHaveAttribute("href", "/spaces/s1?tag=t1");
   fireEvent.click(screen.getByRole("button", { name: "Edit tags" }));
-  fireEvent.change(screen.getByLabelText("Add a tag"), { target: { value: "food" } });
+  fireEvent.change(screen.getByLabelText("Tag name"), { target: { value: "food" } });
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(api.calls(`POST ${at}/tags`)).toHaveLength(1));
   fireEvent.click(await screen.findByRole("button", { name: "Remove the tag travel" }));
   await waitFor(() => expect(api.calls(`DELETE ${at}/tags/t1`)).toHaveLength(1));
 });
 
-test("only the sender can delete, after a question", async () => {
-  const api = renderDetail(aLink({ mine: true }), { [`DELETE ${at}`]: empty });
+test("the sender deletes a link after a question", async () => {
+  const api = renderDetail(aLink({ mine: true }), { [`DELETE ${at}`]: empty }, asMember);
   fireEvent.click(await screen.findByRole("button", { name: "Delete this link" }));
   expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
   expect(api.calls(`DELETE ${at}`)).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Delete link" }));
-  await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith("/feed?view=unseen", { scroll: false }));
+  await waitFor(() => expect(nav.router.replace).toHaveBeenCalledWith("/spaces/s1?view=unread", { scroll: false }));
 });
 
-test("the other person’s link has no delete", async () => {
-  renderDetail();
+test("a member cannot delete what somebody else sent or wrote", async () => {
+  renderDetail(aLink({ notes: [aNote()] }), {}, asMember);
   await screen.findByRole("heading", { name: "Kyoto by train" });
-  expect(screen.queryByRole("button", { name: "Delete this link" })).not.toBeInTheDocument();
-});
-
-test("in a closed space nothing can be written, only your own note deleted", async () => {
-  const api = renderDetail(
-    aLink({ unseen: true, notes: [{ mine: true, text: "Mine" }] }),
-    { [`DELETE ${at}/note`]: () => json(200, aLink()) },
-    { ...together, closed: true, members: [maya], left: { name: "Ardi", at: "2026-12-20T12:00:00" } },
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(api.calls(`DELETE ${at}/note`)).toHaveLength(1));
-  expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Add tag" })).not.toBeInTheDocument();
-  expect(api.calls(`PUT ${at}/seen`)).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
 });

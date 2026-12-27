@@ -1,4 +1,5 @@
-// The list is in the layout. No link is open here.
+import { Saved } from "./saved";
+
 export default function SavedPage() {
-  return null;
+  return <Saved />;
 }

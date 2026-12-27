@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 function Part({ title, children }: { title: MessageKey; children: ReactNode }) {
   return (
     <section className="mb-10 border-t border-line pt-5">
-      <h2 className="mb-4 font-serif text-[23px] leading-tight font-medium">{t(title)}</h2>
+      <h2 className="mb-4 text-title font-semibold">{t(title)}</h2>
       {children}
     </section>
   );
@@ -21,7 +21,7 @@ export default function PartsPage() {
   if (process.env.SHOW_PARTS !== "true") notFound();
   return (
     <main className="mx-auto max-w-[560px] px-5 py-8">
-      <h1 className="mb-8 font-serif text-headline font-medium">{t("parts.title")}</h1>
+      <h1 className="mb-8 text-headline font-semibold">{t("parts.title")}</h1>
       <Part title="parts.sheet">
         <SheetDemo />
       </Part>

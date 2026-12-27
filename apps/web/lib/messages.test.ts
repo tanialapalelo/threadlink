@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { t } from "./messages";
 
 test("t returns the text for a key", () => {
-  expect(t("nav.feed")).toBe("Feed");
+  expect(t("nav.saved")).toBe("Saved");
 });
 
 function sourceFiles(dir: string): string[] {

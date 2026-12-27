@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Banner } from "./banner";
-import { LoadingFeed } from "./loading";
+import { Loading } from "./loading";
 import { OfflineBanner } from "./offline-banner";
 import { ServerProblem } from "./server-problem";
 
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 test("loading placeholders appear only after 300 ms", () => {
-  render(<LoadingFeed />);
+  render(<Loading />);
   expect(screen.queryByRole("status")).toBeNull();
   act(() => vi.advanceTimersByTime(299));
   expect(screen.queryByRole("status")).toBeNull();
@@ -21,7 +21,7 @@ test("loading placeholders appear only after 300 ms", () => {
 });
 
 test("placeholders only pulse when motion is allowed", () => {
-  render(<LoadingFeed />);
+  render(<Loading />);
   act(() => vi.advanceTimersByTime(300));
   const shapes = screen.getByRole("status").querySelectorAll("[data-shape]");
   expect(shapes.length).toBeGreaterThan(0);

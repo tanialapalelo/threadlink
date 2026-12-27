@@ -1,8 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { SpaceGate } from "@/app/(shell)/space-gate";
 import * as push from "@/lib/push";
-import { json, spaceApi, together } from "@/test-helpers";
+import { json, renderPage, spaceApi, together } from "@/test-helpers";
 import { NotificationSettings } from "./settings";
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -22,17 +21,13 @@ function renderSettings(device: push.DeviceState, status = stored) {
     "GET /notifications": () => json(200, status),
     "PUT /notifications": (init) => json(200, { ...JSON.parse(String(init.body)), public_key: "k" }),
   });
-  render(
-    <SpaceGate>
-      <NotificationSettings />
-    </SpaceGate>,
-  );
+  renderPage(<NotificationSettings />);
   return api;
 }
 
 test("switches save at once, with every setting and the timezone", async () => {
   const api = renderSettings("on");
-  fireEvent.click(await screen.findByRole("switch", { name: "When Ardi adds a note" }));
+  fireEvent.click(await screen.findByRole("switch", { name: "New notes" }));
   fireEvent.click(screen.getByRole("switch", { name: "Quiet hours" }));
   fireEvent.change(screen.getByLabelText("From"), { target: { value: "23:15" } });
 
@@ -45,7 +40,7 @@ test("switches save at once, with every setting and the timezone", async () => {
 test("a change that is not saved goes back and says so", async () => {
   const api = renderSettings("on");
   api.routes["PUT /notifications"] = () => json(500, {});
-  const links = await screen.findByRole("switch", { name: "When Ardi sends a link" });
+  const links = await screen.findByRole("switch", { name: "New links" });
   fireEvent.click(links);
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   await waitFor(() => expect(links).toHaveAttribute("aria-checked", "true"));

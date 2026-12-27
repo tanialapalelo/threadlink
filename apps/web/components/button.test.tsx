@@ -3,11 +3,11 @@ import { expect, test } from "vitest";
 import { Button } from "./button";
 import { TextField } from "./text-field";
 
-test("a button is a real button, 44px tall, with a focus ring", () => {
+test("a button is a real button, 44px tall for a finger", () => {
   render(<Button>Send</Button>);
   const b = screen.getByRole("button", { name: "Send" });
   expect(b).toHaveAttribute("type", "button");
-  expect(b).toHaveClass("min-h-11", "focus-visible:outline-2");
+  expect(b).toHaveClass("min-h-11");
 });
 
 test("a disabled button keeps its label", () => {

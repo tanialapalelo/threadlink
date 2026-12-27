@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { ButtonAnchor } from "@/components/button";
 import { TextPage } from "@/components/text-page";
 import { t, type MessageKey } from "@/lib/messages";
 import { isAndroid, isIOS } from "@/lib/push";
@@ -23,7 +24,7 @@ export function SharingHelp({ shortcutUrl }: { shortcutUrl: string | null }) {
 
   if (device === "android") {
     return (
-      <TextPage back="/space" title={t("help.android.title")}>
+      <TextPage back="/account" title={t("help.android.title")}>
         <p className="text-muted">{t("help.android.body")}</p>
         <Steps steps={android} />
       </TextPage>
@@ -31,23 +32,18 @@ export function SharingHelp({ shortcutUrl }: { shortcutUrl: string | null }) {
   }
   if (device === "computer") {
     return (
-      <TextPage back="/space" title={t("help.computer.title")}>
+      <TextPage back="/account" title={t("help.computer.title")}>
         <p className="text-muted">{t("help.computer.body")}</p>
       </TextPage>
     );
   }
   return (
     <TextPage
-      back="/space"
+      back="/account"
       title={t("help.iphone.title")}
       bottom={
         shortcutUrl && (
-          <a
-            href={shortcutUrl}
-            className="inline-flex min-h-[50px] items-center justify-center rounded-input bg-ink px-4 font-medium text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {t("help.iphone.get")}
-          </a>
+          <ButtonAnchor href={shortcutUrl}>{t("help.iphone.get")}</ButtonAnchor>
         )
       }
     >
@@ -59,7 +55,7 @@ export function SharingHelp({ shortcutUrl }: { shortcutUrl: string | null }) {
 
 function Steps({ steps }: { steps: MessageKey[] }) {
   return (
-    <ol className="mt-5 list-decimal space-y-3 pl-5 marker:font-serif marker:text-muted">
+    <ol className="mt-5 list-decimal space-y-3 pl-5 marker:text-muted">
       {steps.map((step) => (
         <li key={step} className="pl-1.5">
           {t(step)}

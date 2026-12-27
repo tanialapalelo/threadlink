@@ -3,9 +3,8 @@
 import { useState } from "react";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
-import { LoadingFeed } from "@/components/loading";
+import { Loading } from "@/components/loading";
 import { ServerProblem } from "@/components/server-problem";
-import { SettingRow } from "@/components/setting-row";
 import { ConfirmDialog, Sheet, useSheetClose } from "@/components/sheet";
 import { Switch } from "@/components/switch";
 import { TextField } from "@/components/text-field";
@@ -14,7 +13,7 @@ import { t } from "@/lib/messages";
 function Done() {
   const close = useSheetClose();
   return (
-    <Button onClick={close} className="h-[50px] w-full">
+    <Button onClick={close}>
       {t("parts.sheet.done")}
     </Button>
   );
@@ -56,13 +55,7 @@ export function SheetDemo() {
 
 export function SwitchDemo() {
   const [on, setOn] = useState(true);
-  return (
-    <SettingRow
-      title={t("parts.switch.row")}
-      hint={t("parts.switch.hint")}
-      control={<Switch label={t("parts.switch.row")} checked={on} onChange={setOn} />}
-    />
-  );
+  return <Switch label={t("parts.switch.row")} checked={on} onChange={setOn} />;
 }
 
 export function ProblemDemo() {
@@ -81,6 +74,7 @@ export function ButtonsDemo() {
       <div className="flex flex-wrap gap-2">
         <Button>{t("parts.button.primary")}</Button>
         <Button variant="secondary">{t("parts.button.secondary")}</Button>
+        <Button variant="danger">{t("parts.button.danger")}</Button>
         <Button disabled>{t("parts.button.disabled")}</Button>
       </div>
       <TextField label={t("parts.field.label")} error={t("parts.field.error")} defaultValue="x" />
@@ -89,5 +83,5 @@ export function ButtonsDemo() {
 }
 
 export function LoadingDemo() {
-  return <LoadingFeed />;
+  return <Loading cards />;
 }

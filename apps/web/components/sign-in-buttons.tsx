@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api";
 import { loadGoogleIdentity } from "@/lib/google";
 import { t, type MessageKey } from "@/lib/messages";
 import { Button } from "./button";
+import { Problem } from "./problem";
 import { TextField } from "./text-field";
 
 type Props = {
@@ -44,7 +45,7 @@ export function SignInButtons({ googleClientId, testLogin, onSignedIn }: Props) 
           },
         });
         google.renderButton(googleButton.current, {
-          theme: "filled_black",
+          theme: "filled_blue",
           text: "continue_with",
           size: "large",
           shape: "rectangular",
@@ -78,7 +79,7 @@ export function SignInButtons({ googleClientId, testLogin, onSignedIn }: Props) 
       {googleClientId ? (
         <div ref={googleButton} className="min-h-11" />
       ) : (
-        <p className="text-body text-muted">{t("signin.google.off")}</p>
+        <p className="text-muted">{t("signin.google.off")}</p>
       )}
 
       {testLogin && (
@@ -96,11 +97,7 @@ export function SignInButtons({ googleClientId, testLogin, onSignedIn }: Props) 
         </form>
       )}
 
-      {problem && (
-        <p role="alert" className="text-body">
-          {t(problem)}
-        </p>
-      )}
+      {problem && <Problem>{t(problem)}</Problem>}
     </>
   );
 }

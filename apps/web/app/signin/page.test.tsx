@@ -67,22 +67,22 @@ test("after sign-in returns to the page of this app named in the address", async
 });
 
 test.each(["https://evil.example/feed", "//evil.example/feed"])(
-  "after sign-in the return address %s leads to /feed",
+  "after sign-in the return address %s leads to the start",
   async (next) => {
     await testSignInFrom({ next });
-    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/feed"));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
     expect(replace).toHaveBeenCalledTimes(1);
   },
 );
 
 test("shows the signed-out message when the address says the session ended", async () => {
   settings({});
-  render(await page({ next: "/feed", ended: "1" }));
+  render(await page({ next: "/saved", ended: "1" }));
   expect(screen.getByText("You were signed out. Sign in to continue")).toBeInTheDocument();
 });
 
 test("shows no signed-out message without it in the address", async () => {
   settings({});
-  render(await page({ next: "/feed" }));
+  render(await page({ next: "/saved" }));
   expect(screen.queryByText(/You were signed out/)).not.toBeInTheDocument();
 });

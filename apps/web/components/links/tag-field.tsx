@@ -5,6 +5,10 @@ import { t } from "@/lib/messages";
 
 const SUGGESTIONS = 5;
 
+/** A tag that can be tapped. */
+export const tagButton =
+  "min-h-11 max-w-full truncate rounded-tag bg-soft px-3 transition-colors hover:bg-accent-soft hover:text-accent-ink disabled:cursor-not-allowed desk:min-h-7 desk:px-2";
+
 /** The tags in a text such as "travel, kyoto", each one once. */
 export function splitTags(text: string): string[] {
   const seen = new Set<string>();
@@ -47,17 +51,15 @@ export function TagField({ value, onChange, used }: Props) {
         onChange={(e) => onChange(e.target.value)}
         autoComplete="off"
         autoCapitalize="none"
-        className="w-full"
       />
       {suggestions.length > 0 && (
-        <p className="mt-1 flex flex-wrap items-center gap-x-3.5 text-caption text-muted">
-          {t("form.tags.used")}
+        <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {suggestions.map((name) => (
             <button
               key={name}
               type="button"
               onClick={() => add(name)}
-              className="min-h-11 max-w-full truncate text-ink underline decoration-control-off/60 underline-offset-3 focus-visible:outline-2 focus-visible:outline-ink"
+              className={tagButton}
             >
               {name}
             </button>

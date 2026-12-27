@@ -20,6 +20,9 @@ export function buildCss(tokens) {
   for (const [name, value] of Object.entries(tokens.radius)) {
     lines.push(`  --radius-${name}: ${value};`);
   }
+  for (const [name, value] of Object.entries(tokens.breakpoint)) {
+    lines.push(`  --breakpoint-${name}: ${value};`);
+  }
   lines.push(`  --spacing: ${tokens.spacing};`);
   return [
     "/* Generated from packages/design-tokens/tokens.json. Do not edit by hand. */",

@@ -7,7 +7,7 @@ export function Marked({ text, words }: { text: string; words: string[] }) {
   // Splitting on a group puts every match at an odd place.
   return text.split(new RegExp(`(${pattern})`, "gi")).map((part, i) =>
     i % 2 ? (
-      <mark key={i} className="rounded-[2px] bg-hit text-inherit shadow-[0_0_0_1px_var(--color-hit)]">
+      <mark key={i} className="rounded-[2px] bg-hit text-inherit">
         {part}
       </mark>
     ) : (

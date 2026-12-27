@@ -11,35 +11,49 @@ function json(status: number, body: unknown): Response {
 beforeEach(() => {
   // A fresh API client per test, so no access token is left from the last one.
   vi.resetModules();
+  localStorage.clear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   replace.mockReset();
 });
 
-async function renderHome(refresh: () => Response | Promise<Response>) {
-  vi.stubGlobal("fetch", vi.fn(async () => refresh()));
+async function renderHome(answers: Record<string, () => Response>) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (answers[url] ?? (() => json(500, {})))()));
   const { default: Home } = await import("./page");
   return render(<Home />);
 }
 
-test("goes to /feed when signed in, and shows nothing itself", async () => {
-  const { container } = await renderHome(() => json(200, { access_token: "access" }));
+const signedIn = { "/api/auth/refresh": () => json(200, { access_token: "access" }) };
+const me = (...ids: string[]) => () =>
+  json(200, { id: "u1", name: "Maya", spaces: ids.map((id) => ({ id, name: id, members: 1, unseen: 0 })) });
 
+test("goes to the space that was open last, and shows nothing itself", async () => {
+  localStorage.setItem("threadlink.last-space.u1", "s2");
+  const { container } = await renderHome({ ...signedIn, "/api/me": me("s1", "s2") });
+
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/spaces/s2"));
   expect(container).toBeEmptyDOMElement();
-  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/feed"));
-  expect(container).toBeEmptyDOMElement();
+});
+
+test("goes to the first space when the last one is not theirs anymore", async () => {
+  localStorage.setItem("threadlink.last-space.u1", "gone");
+  await renderHome({ ...signedIn, "/api/me": me("s1", "s2") });
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/spaces/s1"));
+});
+
+test("goes to the first step without a space", async () => {
+  await renderHome({ ...signedIn, "/api/me": me() });
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
 });
 
 test("goes to /signin when signed out", async () => {
-  await renderHome(() => json(401, { error: "session_expired" }));
-
+  await renderHome({ "/api/auth/refresh": () => json(401, { error: "session_expired" }) });
   await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signin"));
 });
 
-test("goes to /feed on a server error, which shows the problem there, and doesn't sign out", async () => {
-  await renderHome(() => json(500, {}));
-
-  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/feed"));
+test("goes to a page that shows the problem on a server error, and doesn't sign out", async () => {
+  await renderHome({});
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/spaces"));
   expect(replace).not.toHaveBeenCalledWith("/signin");
 });

@@ -1,49 +1,66 @@
 "use client";
 
-import { X } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { sendTitle } from "@/components/links/add-link";
+import { useEffect, useId, useState } from "react";
 import { LinkForm } from "@/components/links/link-form";
 import { askAboutNotifications } from "@/components/notifications/ask";
+import { Page } from "@/components/shell/page";
+import { useAccount } from "@/lib/account-context";
+import { startSpace } from "@/lib/last-space";
 import { t } from "@/lib/messages";
-import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 import { firstAddress } from "@/lib/web-address";
-import { ClosedBanner } from "../feed/banners";
 
-// Where a link shared from another app arrives.
-export function Share({ texts }: { texts: (string | null)[] }) {
+type Props = {
+  texts: (string | null)[];
+  /** The space to choose at first. */
+  spaceId: string | null;
+};
+
+// Where a link shared from another app arrives, and the add page on a phone.
+export function Share({ texts, spaceId }: Props) {
   const router = useRouter();
-  const { space } = useSpace();
+  const { me } = useAccount();
+  const fieldId = useId();
+  const [chosen, setChosen] = useState(spaceId);
+  const space = me.spaces.find((s) => s.id === chosen) ?? me.spaces.find((s) => s.id === startSpace(me));
   const address = firstAddress(texts);
-  const shared = texts.some(Boolean);
-  if (space.closed) return <ClosedBanner />;
 
+  // Nowhere to send it yet. The address stays in the history for afterwards.
+  useEffect(() => {
+    if (!space) router.push("/welcome");
+  }, [space, router]);
+  if (!space) return null;
   return (
-    <div className="px-5 pt-5 pb-8 min-[900px]:w-full min-[900px]:max-w-[560px]">
-      <div className="mb-2.5 flex items-center justify-between gap-3">
-        <h1 className="truncate font-serif text-[22px] leading-tight font-medium">{sendTitle(otherName(space))}</h1>
-        <Link
-          href="/feed"
-          aria-label={t("space.cancel")}
-          className="-mr-3 grid size-11 shrink-0 place-items-center rounded-input focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink"
-        >
-          <X aria-hidden strokeWidth={1.5} size={22} />
-        </Link>
+    <Page title={me.spaces.length > 1 ? t("links.add") : t("form.title", { space: space.name })} back={`/spaces/${space.id}`}>
+      <div className="max-w-[560px]">
+        {texts.some(Boolean) && !address && (
+          <p role="status" className="mb-4 rounded-control bg-soft px-3.5 py-3">
+            {t("share.nothing")}
+          </p>
+        )}
+        {me.spaces.length > 1 && (
+          <div className="mb-4 flex flex-col gap-1.5">
+            <label htmlFor={fieldId} className="font-medium">
+              {t("share.space")}
+            </label>
+            <select id={fieldId} value={space.id} onChange={(e) => setChosen(e.target.value)} className="field">
+              {me.spaces.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <LinkForm
+          spaceId={space.id}
+          initialUrl={address ?? ""}
+          onSent={() => {
+            router.replace(`/spaces/${space.id}`);
+            askAboutNotifications();
+          }}
+        />
       </div>
-      {shared && !address && (
-        <p role="status" className="mb-3">
-          {t("share.nothing")}
-        </p>
-      )}
-      <LinkForm
-        initialUrl={address ?? ""}
-        onSent={() => {
-          router.replace("/feed");
-          askAboutNotifications();
-        }}
-      />
-    </div>
+    </Page>
   );
 }

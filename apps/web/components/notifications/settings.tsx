@@ -1,20 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
-import { SettingRow } from "@/components/setting-row";
+import { Problem } from "@/components/problem";
 import { Switch } from "@/components/switch";
 import { isSignedOut } from "@/lib/api";
 import { t } from "@/lib/messages";
 import { deviceState, getStatus, putSettings, turnOn, type DeviceState, type Settings, type Status } from "@/lib/push";
-import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 
 type State = { status: Status; device: DeviceState };
 
 // Which notifications to get, and when not. Switches save at once.
 export function NotificationSettings() {
-  const { space } = useSpace();
   const [state, setState] = useState<State | "loading" | "failed">("loading");
   const [problem, setProblem] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,8 +42,8 @@ export function NotificationSettings() {
   if (device === "blocked") return <Hint>{t("notifications.blocked")}</Hint>;
   if (device === "off") {
     return (
-      <div className="px-5 py-3">
-        <p className="mb-3 text-muted">{t("notifications.off")}</p>
+      <div className="mt-3">
+        <p className="mb-4 text-muted">{t("notifications.off")}</p>
         <Button
           disabled={busy}
           onClick={async () => {
@@ -62,11 +59,7 @@ export function NotificationSettings() {
         >
           {t("notifications.turn-on")}
         </Button>
-        {problem && (
-          <p role="alert" className="mt-2">
-            {t("error.retry")}
-          </p>
-        )}
+        {problem && <Problem className="mt-2">{t("error.retry")}</Problem>}
       </div>
     );
   }
@@ -86,49 +79,40 @@ export function NotificationSettings() {
       });
   }
 
-  const name = otherName(space);
-  const links = name ? t("notifications.links", { name }) : t("notifications.links.alone");
-  const notes = name ? t("notifications.notes", { name }) : t("notifications.notes.alone");
   return (
-    <div className="px-5">
+    <div className="mt-2">
       <SettingRow
-        title={links}
-        control={<Switch label={links} checked={status.links} onChange={(on) => change({ links: on })} />}
+        title={t("notifications.links")}
+        hint={t("notifications.links.hint")}
+        control={<Switch label={t("notifications.links")} checked={status.links} onChange={(on) => change({ links: on })} />}
       />
       <SettingRow
-        title={notes}
-        control={<Switch label={notes} checked={status.notes} onChange={(on) => change({ notes: on })} />}
+        title={t("notifications.notes")}
+        hint={t("notifications.notes.hint")}
+        control={<Switch label={t("notifications.notes")} checked={status.notes} onChange={(on) => change({ notes: on })} />}
       />
-      <div className="mt-6">
-        <SettingRow
-          title={t("notifications.quiet")}
-          control={
-            <Switch label={t("notifications.quiet")} checked={status.quiet} onChange={(on) => change({ quiet: on })} />
-          }
-        />
-        {status.quiet && (
-          <>
-            <TimeRow
-              label={t("notifications.from")}
-              value={status.quiet_from}
-              onChange={(quiet_from) => change({ quiet_from })}
-            />
-            <TimeRow
-              label={t("notifications.until")}
-              value={status.quiet_until}
-              onChange={(quiet_until) => change({ quiet_until })}
-            />
-          </>
-        )}
-      </div>
-      <p className="border-t border-line pt-3 text-caption text-muted">
-        {status.quiet ? t("notifications.quiet.hint", { place: place() }) : t("notifications.quiet.off")}
-      </p>
-      {problem && (
-        <p role="alert" className="mt-2">
-          {t("error.retry")}
-        </p>
+      <SettingRow
+        title={t("notifications.quiet")}
+        hint={status.quiet ? t("notifications.quiet.hint", { place: place() }) : t("notifications.quiet.off")}
+        control={
+          <Switch label={t("notifications.quiet")} checked={status.quiet} onChange={(on) => change({ quiet: on })} />
+        }
+      />
+      {status.quiet && (
+        <div className="flex flex-wrap gap-4 pb-2">
+          <TimeField
+            label={t("notifications.from")}
+            value={status.quiet_from}
+            onChange={(quiet_from) => change({ quiet_from })}
+          />
+          <TimeField
+            label={t("notifications.until")}
+            value={status.quiet_until}
+            onChange={(quiet_until) => change({ quiet_until })}
+          />
+        </div>
       )}
+      {problem && <Problem className="mt-2">{t("error.retry")}</Problem>}
     </div>
   );
 }
@@ -139,21 +123,33 @@ function place(): string {
   return zone.split("/").at(-1)?.replaceAll("_", " ") ?? zone;
 }
 
-function TimeRow({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+function SettingRow({ title, hint, control }: { title: string; hint: string; control: ReactNode }) {
   return (
-    <label className="flex min-h-14 items-center justify-between gap-4 border-t border-line py-1.5 font-medium">
+    <div className="flex min-h-15 items-center gap-4 border-b border-line py-3 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{title}</p>
+        <p className="text-caption text-muted">{hint}</p>
+      </div>
+      {control}
+    </div>
+  );
+}
+
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="flex items-center gap-2.5 pt-3 text-muted">
       {label}
       <input
         type="time"
         value={value}
         // Empty while a part of it is being typed.
         onChange={(e) => e.target.value && onChange(e.target.value.slice(0, 5))}
-        className="min-h-11 rounded-control border border-line bg-surface px-3 font-normal focus-visible:outline-2 focus-visible:outline-ink"
+        className="field w-auto"
       />
     </label>
   );
 }
 
 function Hint({ children }: { children: string }) {
-  return <p className="px-5 py-3 text-muted">{children}</p>;
+  return <p className="mt-2 text-muted">{children}</p>;
 }

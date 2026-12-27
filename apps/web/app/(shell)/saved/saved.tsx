@@ -2,15 +2,17 @@
 
 import { Bookmark } from "lucide-react";
 import { useRef, useState } from "react";
+import { Empty } from "@/components/empty";
 import { IconButton } from "@/components/icon-button";
-import { Empty, LinkList } from "@/components/links/link-list";
+import { ViewSwitch } from "@/components/links/filters";
+import { LinkList } from "@/components/links/link-list";
 import { linkTitle } from "@/components/links/thumb";
+import { Problem } from "@/components/problem";
+import { Page } from "@/components/shell/page";
+import { useAccount } from "@/lib/account-context";
 import { setSaved, type Link } from "@/lib/links";
 import { t } from "@/lib/messages";
-import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 import { useLinks } from "@/lib/use-links";
-import { StaleBanner } from "../feed/banners";
 
 /** `off` is false after it was put back, until the list has it again. */
 type Removed = { link: Link; after: string | null; off: boolean };
@@ -25,9 +27,11 @@ export function withRemoved(links: Link[], removed: Removed[]): Link[] {
   return shown;
 }
 
+// What this person saved, from all their spaces.
 export function Saved() {
-  const { space, refresh } = useSpace();
-  const list = useLinks("saved");
+  const { me, refresh } = useAccount();
+  const list = useLinks("/saved");
+  const names = new Map(me.spaces.map((space) => [space.id, space.name]));
   // Taken off, but still on screen until this page is left: a mistaken tap can
   // be undone.
   const [removed, setRemoved] = useState<Removed[]>([]);
@@ -38,7 +42,6 @@ export function Saved() {
     setRead(list.page);
     setRemoved((now) => now.filter((r) => r.off || !list.page?.links.some((l) => l.id === r.link.id)));
   }
-  const name = otherName(space);
   const links = withRemoved(list.page?.links ?? [], removed);
   const isOff = (link: Link) => removed.some((r) => r.link.id === link.id && r.off);
   // One change after the other, so the last tap wins.
@@ -57,7 +60,7 @@ export function Saved() {
     setFailed(false);
     mark(off);
     saving.current = saving.current
-      .then(() => setSaved(space.id, link.id, !off))
+      .then(() => setSaved(link.space_id, link.id, !off))
       .then(() => {
         if (!off) refresh();
       })
@@ -68,44 +71,33 @@ export function Saved() {
   }
 
   return (
-    <>
-      <header className="border-b border-line px-5 pt-6 pb-3.5 min-[900px]:sticky min-[900px]:top-0 min-[900px]:z-[5] min-[900px]:bg-bg min-[900px]:pt-5">
-        <h1 className="font-serif text-[26px] leading-[1.25] font-medium tracking-[-0.01em] min-[900px]:text-[20px]">
-          {t("saved.title")}
-        </h1>
-        <p className="mt-0.5 text-[14px] text-muted">{name ? t("saved.hint", { name }) : t("saved.hint.alone")}</p>
-      </header>
-      <StaleBanner />
-      {failed && (
-        <p role="alert" className="border-b border-line px-5 py-3">
-          {t("error.retry")}
-        </p>
-      )}
-      <LinkList
-        list={list}
-        links={links}
-        at="/saved"
-        empty={
-          <Empty title={t("saved.empty")}>
-            {!space.closed && <p className="mt-1.5 text-muted">{t("saved.empty.hint")}</p>}
-          </Empty>
-        }
-        action={
-          space.closed
-            ? undefined
-            : (link) => {
-                const off = isOff(link);
-                return (
-                  <IconButton
-                    label={t(off ? "saved.add" : "saved.remove", { title: linkTitle(link) })}
-                    onClick={() => toggle(link)}
-                  >
-                    <Bookmark aria-hidden strokeWidth={1.5} size={20} className={off ? "" : "fill-current"} />
-                  </IconButton>
-                );
-              }
-        }
-      />
-    </>
+    <Page title={t("nav.saved")} end={<ViewSwitch />}>
+      <p className="mb-4 text-muted">{t("saved.hint")}</p>
+      {failed && <Problem className="mb-4">{t("error.retry")}</Problem>}
+      <div className="@container">
+        <LinkList
+          list={list}
+          links={links}
+          hrefOf={(link) => `/spaces/${link.space_id}/links/${link.id}`}
+          spaceOf={(link) => names.get(link.space_id)}
+          empty={
+            <Empty title={t("saved.empty")}>
+              <p className="mt-1">{t("saved.empty.hint")}</p>
+            </Empty>
+          }
+          action={(link) => {
+            const off = isOff(link);
+            return (
+              <IconButton
+                label={t(off ? "saved.add" : "saved.remove", { title: linkTitle(link) })}
+                onClick={() => toggle(link)}
+              >
+                <Bookmark aria-hidden strokeWidth={1.6} size={18} className={off ? "" : "fill-current text-accent"} />
+              </IconButton>
+            );
+          }}
+        />
+      </div>
+    </Page>
   );
 }

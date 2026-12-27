@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { Banner } from "@/components/banner";
 import { LegalLinks } from "@/components/legal-links";
+import { Logo } from "@/components/logo";
 import { SignInButtons } from "@/components/sign-in-buttons";
 import { t } from "@/lib/messages";
+import { ProductView } from "./product-view";
 
 type Props = {
   googleClientId: string | null;
@@ -21,19 +23,31 @@ export function SignIn({ googleClientId, siteUrl, testLogin, next, signedOut, de
   const router = useRouter();
 
   return (
-    <>
+    <div className="flex min-h-dvh flex-col">
       {signedOut && <Banner>{t("signin.ended")}</Banner>}
       {deleted && <Banner>{t("signin.deleted")}</Banner>}
-      <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col px-5 pt-12 pb-8">
-        <p className="mb-14 font-serif text-[22px] font-medium">{t("app.name")}</p>
-        <h1 className="font-serif text-headline font-medium">{t("signin.title")}</h1>
-        <p className="mt-2 text-body text-muted">{t("signin.body")}</p>
-
-        <div className="mt-auto flex flex-col gap-3 pt-10">
-          <SignInButtons googleClientId={googleClientId} testLogin={testLogin} onSignedIn={() => router.replace(next)} />
+      <div className="grid flex-1 desk:grid-cols-[minmax(420px,1fr)_minmax(0,1.25fr)]">
+        <main className="flex flex-col px-5 py-6 desk:px-12 desk:py-10">
+          <Logo className="text-ink" />
+          <div className="my-auto w-full max-w-[420px] py-12 desk:mx-auto">
+            <h1 className="text-[32px] leading-[38px] font-semibold tracking-[-0.02em] text-balance desk:text-hero">
+              {t("signin.title")}
+            </h1>
+            <p className="mt-4 text-[16px] leading-[26px] text-muted">{t("signin.body")}</p>
+            <div className="mt-8 flex flex-col gap-4">
+              <SignInButtons
+                googleClientId={googleClientId}
+                testLogin={testLogin}
+                onSignedIn={() => router.replace(next)}
+              />
+            </div>
+          </div>
           <LegalLinks siteUrl={siteUrl} />
+        </main>
+        <div className="hidden overflow-hidden bg-side desk:block">
+          <ProductView />
         </div>
-      </main>
-    </>
+      </div>
+    </div>
   );
 }

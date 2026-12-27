@@ -70,15 +70,22 @@ export function removeUnsent(key: string, id: string): void {
   );
 }
 
-/** Everything of a person, also of a space they are not in anymore. */
-export function clearUnsent(personId: string): void {
+// Also of spaces they are not in anymore.
+function keysOf(personId: string): string[] {
   try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(`${prefix}.${personId}.`)) write(key, []);
-    }
+    return Object.keys(localStorage).filter((key) => key.startsWith(`${prefix}.${personId}.`));
   } catch {
-    // Storage is off, so there is nothing.
+    return []; // Storage is off, so there is nothing.
   }
+}
+
+/** How many links of a person wait on this device, in all spaces. */
+export function countUnsent(personId: string): number {
+  return keysOf(personId).reduce((sum, key) => sum + readUnsent(key).length, 0);
+}
+
+export function clearUnsent(personId: string): void {
+  for (const key of keysOf(personId)) write(key, []);
 }
 
 /**
