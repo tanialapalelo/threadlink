@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
+import { Problem } from "@/components/problem";
 import { Sheet, useSheetClose } from "@/components/sheet";
 import { t } from "@/lib/messages";
 import { confirmDevice, deviceState, getStatus, registerWorker, turnOn } from "@/lib/push";
-import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 
 const askedKey = "threadlink.asked-about-notifications";
 const askEvent = "threadlink:ask-about-notifications";
@@ -34,7 +33,6 @@ function rememberAsked() {
 
 // Sits in the shell: keeps this device known to the API, and asks once.
 export function AskAboutNotifications() {
-  const { space } = useSpace();
   const [publicKey, setPublicKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,7 +43,6 @@ export function AskAboutNotifications() {
   }, []);
 
   useEffect(() => {
-    if (space.closed) return;
     async function ask() {
       if (wasAsked() || (await deviceState()) !== "off") return;
       const { public_key } = await getStatus();
@@ -56,12 +53,11 @@ export function AskAboutNotifications() {
     const onAsk = () => void ask().catch(() => {});
     window.addEventListener(askEvent, onAsk);
     return () => window.removeEventListener(askEvent, onAsk);
-  }, [space.closed]);
+  }, []);
 
   if (!publicKey) return null;
-  const name = otherName(space);
   return (
-    <Sheet title={name ? t("ask.title", { name }) : t("ask.title.alone")} onClose={() => setPublicKey(null)}>
+    <Sheet title={t("ask.title")} onClose={() => setPublicKey(null)}>
       <Question publicKey={publicKey} />
     </Sheet>
   );
@@ -95,13 +91,13 @@ function Question({ publicKey }: { publicKey: string }) {
     <>
       <p className="mb-5 text-muted">{t("ask.body")}</p>
       <div className="grid gap-2">
-        <Button onClick={yes} disabled={busy} className="h-[50px] w-full">
+        <Button onClick={yes} disabled={busy}>
           {t("notifications.turn-on")}
         </Button>
-        <Button variant="secondary" onClick={close} className="h-[50px] w-full">
+        <Button variant="secondary" onClick={close}>
           {t("ask.no")}
         </Button>
-        {failed && <p role="alert">{t("error.retry")}</p>}
+        {failed && <Problem>{t("error.retry")}</Problem>}
       </div>
     </>
   );

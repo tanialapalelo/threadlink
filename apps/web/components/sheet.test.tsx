@@ -47,7 +47,7 @@ test("is a bottom sheet on a phone and a centered dialog from 900px", async () =
   await open();
   const d = screen.getByRole("dialog");
   expect(d).toHaveClass("bottom-0", "rounded-t-sheet");
-  expect(d).toHaveClass("min-[900px]:top-1/2", "min-[900px]:bottom-auto", "min-[900px]:-translate-y-1/2");
+  expect(d).toHaveClass("desk:top-1/2", "desk:bottom-auto", "desk:-translate-y-1/2");
 });
 
 test("Escape closes it and focus returns to the trigger", async () => {
@@ -102,7 +102,7 @@ test("in a destructive question focus starts on the safe button", async () => {
 
 test("the close button is 44px and named", async () => {
   await open();
-  expect(screen.getByRole("button", { name: "Close" })).toHaveClass("min-h-11", "min-w-11");
+  expect(screen.getByRole("button", { name: "Close" })).toHaveClass("size-11");
 });
 
 test("is on the page itself, so nothing sticky around it can cover it", () => {

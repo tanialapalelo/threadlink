@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 import { returnTo, signInAddress } from "./return-to";
 
 test.each([
-  ["/feed", "/feed"],
+  ["/spaces/s1", "/spaces/s1"],
   ["/saved", "/saved"],
-  ["/space?tab=1#top", "/space?tab=1#top"],
+  ["/spaces/s1?tab=1#top", "/spaces/s1?tab=1#top"],
 ])("keeps the page %s of this app", (next, want) => {
   expect(returnTo(next)).toBe(want);
 });
@@ -23,11 +23,11 @@ test.each([
   ["nothing", undefined],
   ["an empty value", ""],
   ["a repeated parameter", ["/feed", "/saved"]],
-])("%s leads to /feed", (_, next) => {
-  expect(returnTo(next)).toBe("/feed");
+])("%s leads to the start", (_, next) => {
+  expect(returnTo(next)).toBe("/");
 });
 
 test("the sign-in address carries the page and whether the session ended", () => {
   expect(signInAddress("/saved")).toBe("/signin?next=%2Fsaved");
-  expect(signInAddress("/space?a=1", { ended: true })).toBe("/signin?next=%2Fspace%3Fa%3D1&ended=1");
+  expect(signInAddress("/spaces/s1?a=1", { ended: true })).toBe("/signin?next=%2Fspaces%2Fs1%3Fa%3D1&ended=1");
 });

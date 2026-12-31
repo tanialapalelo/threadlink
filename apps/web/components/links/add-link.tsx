@@ -1,37 +1,28 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/button";
 import { askAboutNotifications } from "@/components/notifications/ask";
 import { Sheet, useSheetClose } from "@/components/sheet";
 import { t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 import { LinkForm } from "./link-form";
 
-export function sendTitle(name: string | null): string {
-  return name ? t("form.title", { name }) : t("form.title.alone");
-}
-
-// The field under the feed. It opens the sheet; the app never reads the
-// clipboard by itself.
+// Opens the form for a link. The app never reads the clipboard by itself.
 export function AddLink() {
   const { space } = useSpace();
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
-  if (space.closed) return null;
-
   return (
-    <div className="sticky bottom-[calc(57px+env(safe-area-inset-bottom))] z-[5] mt-auto border-t border-line bg-bg px-5 py-2.5 min-[900px]:bottom-0">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex min-h-[46px] w-full items-center rounded-input border border-line bg-surface px-3.5 text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      >
-        {t("feed.paste")}
-      </button>
+    <>
+      <Button aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Plus aria-hidden strokeWidth={1.6} size={18} />
+        {t("links.add")}
+      </Button>
       {open && (
         <Sheet
-          title={sendTitle(otherName(space))}
+          title={t("form.title", { space: space.name })}
           onClose={() => {
             setOpen(false);
             // Only once this sheet is gone, so the two never meet.
@@ -39,17 +30,18 @@ export function AddLink() {
             setSent(false);
           }}
         >
-          <SheetForm onSent={() => setSent(true)} />
+          <SheetForm spaceId={space.id} onSent={() => setSent(true)} />
         </Sheet>
       )}
-    </div>
+    </>
   );
 }
 
-function SheetForm({ onSent }: { onSent: () => void }) {
+function SheetForm({ spaceId, onSent }: { spaceId: string; onSent: () => void }) {
   const close = useSheetClose();
   return (
     <LinkForm
+      spaceId={spaceId}
       onSent={() => {
         onSent();
         close();

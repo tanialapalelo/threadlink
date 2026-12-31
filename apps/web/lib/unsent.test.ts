@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { aLink, fakeApi, json } from "@/test-helpers";
-import { clearUnsent, keepUnsent, readUnsent, removeUnsent, resendAll, unsentKey } from "./unsent";
+import { aLink, aNote, fakeApi, json } from "@/test-helpers";
+import { clearUnsent, countUnsent, keepUnsent, readUnsent, removeUnsent, resendAll, unsentKey } from "./unsent";
 
 const key = unsentKey("u1", "s1");
 const link = (id: string) => ({ id, url: `https://example.com/${id}`, note: "", tags: [] });
@@ -8,7 +8,7 @@ const link = (id: string) => ({ id, url: `https://example.com/${id}`, note: "", 
 // The API's answer to a link that is new to it.
 function arrived(init: RequestInit) {
   const { id, note } = JSON.parse(String(init.body));
-  return aLink({ id, mine: true, notes: note ? [{ mine: true, text: note }] : [] });
+  return aLink({ id, mine: true, notes: note ? [aNote({ mine: true, text: note })] : [] });
 }
 
 beforeEach(() => localStorage.clear());
@@ -22,6 +22,7 @@ test("keeps each link once, newest first, apart for every person", () => {
   expect(readUnsent(unsentKey("u2", "s1"))).toEqual([]);
   keepUnsent(unsentKey("u1", "old"), link("c"));
   keepUnsent(unsentKey("u2", "s1"), link("d"));
+  expect(countUnsent("u1")).toBe(3);
   clearUnsent("u1");
   expect(readUnsent(key)).toEqual([]);
   expect(readUnsent(unsentKey("u1", "old"))).toEqual([]);
@@ -69,14 +70,14 @@ test("one removed while the others are sent does not go, and nothing is sent twi
   expect(api.calls("POST /spaces/s1/links")).toHaveLength(1);
 });
 
-test("a note written after a try that had arrived is added", async () => {
+test("a note written after a try that had arrived takes its place", async () => {
   keepUnsent(key, { ...link("a"), note: "New" });
   const api = fakeApi({
-    "POST /spaces/s1/links": () => json(201, aLink({ id: "a", mine: true, notes: [{ mine: true, text: "Old" }] })),
-    "PUT /spaces/s1/links/a/note": () => json(200, aLink()),
+    "POST /spaces/s1/links": () => json(201, aLink({ id: "a", mine: true, notes: [aNote({ mine: true, text: "Old" })] })),
+    "PATCH /spaces/s1/links/a/notes/n1": () => json(200, aLink()),
   });
   expect(await resendAll(key, "s1")).toBe(1);
-  expect(String(api.calls("PUT /spaces/s1/links/a/note")[0][1]?.body)).toContain("New");
+  expect(String(api.calls("PATCH /spaces/s1/links/a/notes/n1")[0][1]?.body)).toContain("New");
 });
 
 test("something else in storage is not a problem", () => {

@@ -7,3 +7,7 @@ export type MessageKey = keyof typeof en;
 export function t(key: MessageKey, values: Record<string, string> = {}): string {
   return en[key].replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
+
+export function linkCount(n: number): string {
+  return n === 1 ? t("count.link") : t("count.links", { n: String(n) });
+}

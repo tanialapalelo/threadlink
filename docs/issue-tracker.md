@@ -28,7 +28,7 @@ What is there now, what should be there instead, and where.
 #N, or none
 
 ## Read first
-The sections of the specs, and for a screen its number in the screens design
+The sections of the specs, and for a screen the part of `context/ui-context.md`
 ```
 
 One ticket is one pull request that can be reviewed in one sitting. If it is more, split it.

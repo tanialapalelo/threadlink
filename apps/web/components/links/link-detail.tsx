@@ -1,48 +1,58 @@
 "use client";
 
-import { Bookmark, Ellipsis, X } from "lucide-react";
+import { Bookmark, ExternalLink, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/button";
+import { Avatar, Avatars } from "@/components/avatar";
+import { Button, ButtonAnchor, ButtonLink, TextButton } from "@/components/button";
+import { Empty } from "@/components/empty";
 import { IconButton } from "@/components/icon-button";
-import { LoadingFeed } from "@/components/loading";
+import { Loading } from "@/components/loading";
 import { askAboutNotifications } from "@/components/notifications/ask";
+import { Problem } from "@/components/problem";
 import { ServerProblem } from "@/components/server-problem";
 import { ConfirmDialog } from "@/components/sheet";
 import { ApiError, isSignedOut } from "@/lib/api";
 import {
+  addNote,
   addTag,
   deleteLink,
+  deleteNote,
+  editNote,
   getLink,
   markSeen,
-  putNote,
   removeTag,
   setSaved,
   type Link as SharedLink,
+  type Note,
 } from "@/lib/links";
+import { focusTitle } from "@/lib/focus";
+import { useLive } from "@/lib/live";
 import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
+import { firstName, isOwner } from "@/lib/spaces";
 import { useTags } from "@/lib/use-links";
 import { useMinute } from "@/lib/use-minute";
 import { appName, isWebAddress } from "@/lib/web-address";
-import { longTime } from "@/lib/when";
+import { longTime, shortTime } from "@/lib/when";
+import { BackToList } from "./back-to-list";
+import { readFilters, writeFilters } from "./filters";
 import { NOTE_MAX, sendProblem } from "./link-form";
-import { BackToList, useListAddress } from "./list-detail";
-import { ruleColour } from "./person";
+import { tagButton } from "./tag-field";
 import { linkTitle, Thumb } from "./thumb";
 
 // The key starts afresh for every link: nothing half typed moves along.
-export function LinkDetail({ list }: { list: "/feed" | "/saved" }) {
+export function LinkDetail() {
   const id = String(useParams().linkId);
-  return <Detail key={id} id={id} list={list} />;
+  return <Detail key={id} id={id} />;
 }
 
-function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
-  const { space, version, refresh, readFailed } = useSpace();
-  const back = useListAddress(list);
+function Detail({ id }: { id: string }) {
+  const { space, refresh } = useSpace();
+  const { version, readFailed } = useLive();
   const router = useRouter();
+  const list = `/spaces/${space.id}${writeFilters(readFilters(useSearchParams()))}`;
   const [link, setLink] = useState<SharedLink | "loading" | "problem" | "missing">("loading");
   const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -73,11 +83,11 @@ function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
   const unseen = loaded && link.unseen;
   useEffect(() => {
     if (!loaded) return;
-    // On a phone this covers the list, so the focus comes along.
-    if (window.matchMedia?.("(max-width: 899px)").matches) heading.current?.focus({ preventScroll: true });
+    // Without a column of its own this lies over the list, so the focus comes along.
+    if (window.matchMedia?.("(max-width: 1399px)").matches) heading.current?.focus({ preventScroll: true });
   }, [loaded]);
   useEffect(() => {
-    if (!unseen || space.closed || seen.current) return;
+    if (!unseen || seen.current) return;
     seen.current = true;
     markSeen(space.id, id).then(
       () => {
@@ -85,127 +95,110 @@ function Detail({ id, list }: { id: string; list: "/feed" | "/saved" }) {
         askAboutNotifications();
       },
       () => {
-        // It stays unseen, and is marked the next time it is opened.
+        // It stays unread, and is marked the next time it is opened.
         seen.current = false;
       },
     );
-  }, [unseen, space.closed, space.id, id, refresh]);
+  }, [unseen, space.id, id, refresh]);
 
-  const bar = (end?: React.ReactNode) => (
-    <div className="flex min-h-11 items-center justify-between px-5 pt-3 min-[900px]:pt-2">
-      <span className="min-[900px]:invisible">
-        <BackToList href={back} />
-      </span>
-      {end}
-    </div>
-  );
-
-  if (link === "loading") return <>{bar()}<LoadingFeed /></>;
-  if (link === "problem") {
+  if (typeof link === "string") {
     return (
       <>
-        {bar()}
-        <ServerProblem
-          onRetry={() => {
-            setLink("loading");
-            setAttempt((n) => n + 1);
-          }}
-        />
+        <div className="flex min-h-14 items-center justify-end px-3 desk:min-h-16">
+          <BackToList href={list} />
+        </div>
+        {link === "loading" && <Loading />}
+        {link === "problem" && (
+          <ServerProblem
+            onRetry={() => {
+              setLink("loading");
+              setAttempt((n) => n + 1);
+            }}
+          />
+        )}
+        {link === "missing" && (
+          <Empty title={t("missing.title")}>
+            <div className="mt-5">
+              <ButtonLink href={`/spaces/${space.id}`}>{t("missing.go")}</ButtonLink>
+            </div>
+          </Empty>
+        )}
       </>
     );
   }
-  if (link === "missing") return <Missing />;
 
   return (
-    <article className="mx-auto max-w-[680px] pb-12">
-      {bar(
-        link.mine && (
-          <DeleteButton
+    <article className="flex min-h-full flex-col">
+      <div className="flex min-h-14 shrink-0 items-center gap-1 pr-3 pl-5 desk:min-h-16">
+        <SharedBy link={link} />
+        {(link.mine || isOwner(space)) && (
+          <DeleteLink
             onDelete={async () => {
               await deleteLink(space.id, id);
               refresh();
-              router.replace(back, { scroll: false });
+              focusTitle();
+              router.replace(list, { scroll: false });
             }}
           />
-        ),
-      )}
-      <div className="px-5 pt-1 min-[900px]:px-9">
-        <Thumb link={link} large />
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="mt-[18px] mb-1 font-serif text-[24px] leading-[1.2] font-medium tracking-[-0.01em] break-words outline-none"
-        >
+        )}
+        <BackToList href={list} />
+      </div>
+      <div className="flex-1 px-5 pb-6">
+        <Thumb link={link} className="aspect-video w-full rounded-card" />
+        <h2 ref={heading} tabIndex={-1} className="mt-4 text-title font-semibold break-words outline-none">
           {linkTitle(link)}
         </h2>
-        <p className="text-caption break-words text-muted">
-          <SharedBy link={link} />
+        <p className="mt-0.5 text-caption break-words text-muted">
+          {link.title || link.preview_pending ? link.domain : t("form.preview.none")}
         </p>
         <Actions link={link} onChange={setLink} />
         <Tags link={link} onChange={setLink} />
-        <Notes link={link} onChange={setLink} />
-        {link.saved_by_other && (
-          <p className="mt-[22px] text-caption text-muted">
-            {t("detail.saved-too", { name: otherName(space) ?? t("person.other") })}
+        {link.seen_by && link.seen_by.length > 0 && (
+          <p className="mt-4 flex items-center gap-2.5 text-caption text-muted">
+            {t("detail.seen-by")}
+            <Avatars people={link.seen_by} />
           </p>
         )}
+        <Notes link={link} onChange={setLink} />
       </div>
+      <Reply link={link} onChange={setLink} />
     </article>
   );
 }
 
 function SharedBy({ link }: { link: SharedLink }) {
-  const { space } = useSpace();
   useMinute();
-  const time = longTime(link.created_at);
-  const by = link.mine
-    ? t("detail.by.you", { time })
-    : t("detail.by.other", { name: otherName(space) ?? t("person.other"), time });
-  const sentence = by[0].toUpperCase() + by.slice(1);
-  if (link.preview_pending) return sentence;
-  if (!link.title) return t("detail.no-preview", { by: sentence });
-  return `${link.domain}, ${by}`;
-}
-
-export function Missing() {
   return (
-    <div className="px-5 pt-36 text-center">
-      <h2 className="mb-5 font-serif text-[22px] leading-tight font-medium">{t("missing.title")}</h2>
-      <Link
-        href="/feed"
-        className="inline-flex min-h-11 items-center justify-center rounded-input bg-ink px-4 font-medium text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      >
-        {t("missing.go")}
-      </Link>
-    </div>
+    <p className="mr-auto flex min-w-0 items-center gap-2.5 text-caption text-muted">
+      <Avatar person={link.sender} />
+      <span className="truncate">
+        <span className="font-medium text-ink">{link.mine ? t("you") : link.sender.name}</span>,{" "}
+        {longTime(link.created_at)}
+      </span>
+    </p>
   );
 }
 
-function DeleteButton({ onDelete }: { onDelete: () => Promise<void> }) {
+function DeleteLink({ onDelete }: { onDelete: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   return (
-    <span className="flex items-center gap-2">
-      {state === "failed" && (
-        <span role="alert" className="text-caption">
-          {t("error.retry")}
-        </span>
-      )}
+    <>
+      {state === "failed" && <Problem className="text-caption">{t("error.retry")}</Problem>}
       <IconButton
-        label={t("detail.more")}
+        label={t("detail.delete")}
         aria-haspopup="dialog"
         disabled={state === "busy"}
         onClick={() => setAsking(true)}
-        className="-mr-3"
       >
-        <Ellipsis aria-hidden strokeWidth={1.5} size={22} />
+        <Trash2 aria-hidden strokeWidth={1.6} size={18} />
       </IconButton>
       {asking && (
         <ConfirmDialog
           title={t("detail.delete.title")}
           body={t("detail.delete.body")}
           confirm={t("detail.delete.yes")}
-          cancel={t("detail.delete.no")}
+          cancel={t("keep")}
           onConfirm={() => {
             setState("busy");
             onDelete().catch(() => setState("failed"));
@@ -213,7 +206,7 @@ function DeleteButton({ onDelete }: { onDelete: () => Promise<void> }) {
           onClose={() => setAsking(false)}
         />
       )}
-    </span>
+    </>
   );
 }
 
@@ -242,29 +235,19 @@ function Actions({ link, onChange }: PartProps) {
 
   return (
     <>
-      <div className="mt-[18px] grid grid-cols-[1fr_auto] gap-2 min-[900px]:flex">
+      <div className="mt-4 flex gap-2">
         {isWebAddress(link.url) && (
-          <a
-            href={link.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center justify-center rounded-input bg-ink px-4 font-medium text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
+          <ButtonAnchor href={link.url} className="flex-1">
+            <ExternalLink aria-hidden strokeWidth={1.6} size={16} />
             {app ? t("detail.open.app", { app }) : t("detail.open")}
-          </a>
+          </ButtonAnchor>
         )}
-        {!space.closed && (
-          <Button variant="secondary" aria-pressed={saved} onClick={toggle} className="gap-2 bg-surface">
-            <Bookmark aria-hidden strokeWidth={1.5} size={20} className={saved ? "fill-current" : ""} />
-            {t(saved ? "detail.saved" : "detail.save")}
-          </Button>
-        )}
+        <Button variant="secondary" aria-pressed={saved} onClick={toggle}>
+          <Bookmark aria-hidden strokeWidth={1.6} size={16} className={saved ? "fill-current text-accent" : ""} />
+          {t(saved ? "detail.saved" : "detail.save")}
+        </Button>
       </div>
-      {failed && (
-        <p role="alert" className="mt-2">
-          {t("error.retry")}
-        </p>
-      )}
+      {failed && <Problem className="mt-2">{t("error.retry")}</Problem>}
     </>
   );
 }
@@ -272,8 +255,6 @@ function Actions({ link, onChange }: PartProps) {
 function Tags({ link, onChange }: PartProps) {
   const { space, refresh } = useSpace();
   const [editing, setEditing] = useState(false);
-  if (space.closed && !link.tags.length) return <div className="h-4" />;
-
   if (editing) {
     return (
       <TagEditor
@@ -287,32 +268,24 @@ function Tags({ link, onChange }: PartProps) {
     );
   }
   return (
-    <div className="mt-2 mb-3.5 flex flex-wrap items-center gap-x-3.5 text-[14px]">
+    <div className="mt-4 flex flex-wrap items-center gap-1.5">
       {link.tags.map((tag) => (
-        <Link
-          key={tag.id}
-          href={`/feed?tag=${tag.id}`}
-          className="flex min-h-11 max-w-full items-center underline decoration-control-off/60 underline-offset-3 focus-visible:outline-2 focus-visible:outline-ink"
-        >
+        <Link key={tag.id} href={`/spaces/${space.id}?tag=${tag.id}`} className={`flex items-center ${tagButton}`}>
           <span className="truncate">{tag.name}</span>
         </Link>
       ))}
-      {!space.closed && (
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="min-h-11 text-muted focus-visible:outline-2 focus-visible:outline-ink"
-        >
-          {t(link.tags.length ? "detail.tags.edit" : "detail.tags.add")}
-        </button>
-      )}
+      <TextButton onClick={() => setEditing(true)} className="px-1.5">
+        {t(link.tags.length ? "detail.tags.edit" : "detail.tags.add")}
+      </TextButton>
     </div>
   );
 }
 
+const SUGGESTIONS = 5;
+
 function TagEditor({ link, onChange, onDone }: PartProps & { onDone: () => void }) {
   const { space } = useSpace();
-  const { tags } = useTags();
+  const { tags } = useTags(space.id);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
@@ -321,7 +294,7 @@ function TagEditor({ link, onChange, onDone }: PartProps & { onDone: () => void 
   const typed = name.trim().toLowerCase();
   const suggestions = (tags ?? [])
     .filter((tag) => !taken.has(tag.id) && tag.name.toLowerCase().includes(typed))
-    .slice(0, 5);
+    .slice(0, SUGGESTIONS);
 
   async function apply(change: () => Promise<SharedLink>) {
     setBusy(true);
@@ -343,102 +316,90 @@ function TagEditor({ link, onChange, onDone }: PartProps & { onDone: () => void 
   }
 
   return (
-    <div className="mt-2 mb-3.5 text-[14px]">
-      <ul className="flex flex-wrap gap-x-3">
-        {link.tags.map((tag) => (
-          <li key={tag.id} className="flex max-w-full items-center">
-            <span className="truncate">{tag.name}</span>
-            <IconButton
-              label={t("detail.tags.remove", { name: tag.name })}
-              disabled={busy}
-              onClick={() => apply(() => removeTag(space.id, link.id, tag.id))}
-              className="text-muted"
-            >
-              <X aria-hidden strokeWidth={1.5} size={16} />
-            </IconButton>
-          </li>
-        ))}
-      </ul>
+    <div className="mt-4 rounded-control bg-soft p-3">
+      {link.tags.length > 0 && (
+        <ul className="mb-2 flex flex-wrap gap-1.5">
+          {link.tags.map((tag) => (
+            <li key={tag.id} className="flex max-w-full items-center rounded-tag bg-bg pl-2.5">
+              <span className="truncate">{tag.name}</span>
+              <button
+                type="button"
+                aria-label={t("detail.tags.remove", { name: tag.name })}
+                disabled={busy}
+                onClick={() => apply(() => removeTag(space.id, link.id, tag.id))}
+                className="grid size-11 shrink-0 place-items-center rounded-tag text-muted hover:text-ink desk:size-8"
+              >
+                <X aria-hidden strokeWidth={1.6} size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form onSubmit={submit} className="flex gap-2">
         <input
           ref={input}
           autoFocus
-          aria-label={t("form.tags.placeholder")}
-          placeholder={t("form.tags.placeholder")}
+          aria-label={t("detail.tags.name")}
+          placeholder={t("detail.tags.name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={30}
           autoComplete="off"
           autoCapitalize="none"
-          className="min-h-11 min-w-0 flex-1 rounded-input border border-line bg-surface px-3 text-[16px] focus-visible:outline-2 focus-visible:outline-ink"
+          className="field min-w-0 flex-1"
         />
-        <Button type="submit" variant="secondary" disabled={busy}>
-          {t(typed ? "detail.tags.submit" : "tags.done")}
+        <Button type="submit" variant="secondary" disabled={busy} className="desk:min-h-10">
+          {t(typed ? "detail.tags.submit" : "done")}
         </Button>
       </form>
       {suggestions.length > 0 && (
-        <p className="mt-1 flex flex-wrap items-center gap-x-3.5 text-caption text-muted">
-          {t("form.tags.used")}
+        <p className="mt-2 flex flex-wrap gap-1.5">
           {suggestions.map((tag) => (
             <button
               key={tag.id}
               type="button"
               disabled={busy}
               onClick={() => apply(() => addTag(space.id, link.id, tag.name))}
-              className="min-h-11 max-w-full truncate text-ink underline decoration-control-off/60 underline-offset-3 focus-visible:outline-2 focus-visible:outline-ink"
+              className={`bg-bg ${tagButton}`}
             >
               {tag.name}
             </button>
           ))}
         </p>
       )}
-      {problem && (
-        <p role="alert" className="mt-2">
-          {t(problem)}
-        </p>
-      )}
+      {problem && <Problem className="mt-2">{t(problem)}</Problem>}
     </div>
   );
 }
 
 function Notes({ link, onChange }: PartProps) {
-  const { space } = useSpace();
-  // The sender's note first, then the other person's, also while one is empty.
-  const order = link.mine ? [true, false] : [false, true];
-  const notes = order.map((mine) => ({ mine, text: link.notes.find((n) => n.mine === mine)?.text }));
-  const nothing = space.closed && !link.notes.length;
-  if (nothing) return null;
   return (
-    <section aria-label={t("notes.label")} className="border-t border-line">
-      {notes.map(({ mine, text }) =>
-        mine ? (
-          <OwnNote key="mine" link={link} text={text} onChange={onChange} />
-        ) : (
-          text && (
-            <div key="other" className={`mt-[18px] border-l-2 py-0.5 pl-[13px] ${ruleColour(space, false)}`}>
-              <small className="text-caption text-muted">{otherName(space) ?? t("person.other")}</small>
-              <p className="mt-0.5 font-serif text-note break-words whitespace-pre-wrap">{text}</p>
-            </div>
-          )
-        ),
-      )}
+    <section tabIndex={-1} aria-label={t("notes.label")} className="outline-none mt-5 border-t border-line pt-4">
+      {link.notes.length === 0 && <p className="text-muted">{t("notes.none")}</p>}
+      <ul className="flex flex-col gap-4">
+        {link.notes.map((note) => (
+          <NoteItem key={note.id} link={link} note={note} onChange={onChange} />
+        ))}
+      </ul>
     </section>
   );
 }
 
-function OwnNote({ link, text, onChange }: PartProps & { text?: string }) {
+function NoteItem({ link, note, onChange }: PartProps & { note: Note }) {
   const { space, refresh } = useSpace();
+  const item = useRef<HTMLLIElement>(null);
   // Null while the note is only shown.
   const [draft, setDraft] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (space.closed && !text) return null;
+  useMinute();
 
-  async function save(next: string) {
+  async function apply(change: () => Promise<SharedLink>) {
     setBusy(true);
     setFailed(false);
     try {
-      onChange(await putNote(space.id, link.id, next));
+      onChange(await change());
       setDraft(null);
       refresh();
     } catch {
@@ -447,65 +408,142 @@ function OwnNote({ link, text, onChange }: PartProps & { text?: string }) {
     setBusy(false);
   }
 
-  const problem = failed && (
-    <p role="alert" className="mt-2">
-      {t("error.retry")}
-    </p>
-  );
-  const small = "min-h-11 min-w-11 text-caption underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-ink";
   return (
-    <div className={`mt-[18px] border-l-2 py-0.5 pl-[13px] ${ruleColour(space, true)}`}>
-      <div className="flex min-h-5 items-center justify-between text-caption text-muted">
-        <span>{t("space.you")}</span>
-        {text && draft === null && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (space.closed ? void save("") : setDraft(text))}
-            className={`-my-3 text-right ${small}`}
+    <li ref={item} className="flex gap-2.5">
+      <Avatar person={note.author} />
+      <div className="min-w-0 flex-1">
+        <p className="flex min-h-6 items-baseline gap-2 text-caption text-muted">
+          <span className="truncate font-medium text-ink">{note.mine ? t("you") : note.author.name}</span>
+          <span className="shrink-0">{shortTime(note.created_at)}</span>
+        </p>
+        {draft === null ? (
+          <p className="break-words whitespace-pre-wrap">{note.text}</p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (draft.trim()) void apply(() => editNote(space.id, link.id, note.id, draft));
+            }}
           >
-            {t(space.closed ? "notes.delete" : "tags.edit")}
-          </button>
+            <textarea
+              autoFocus
+              aria-label={t("notes.edit.label")}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={NOTE_MAX}
+              rows={3}
+              className="field field-sizing-content max-h-80 min-h-20 resize-none py-2"
+            />
+            <div className="mt-2 flex gap-2">
+              <Button type="submit" disabled={busy || !draft.trim()}>
+                {t("save")}
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
+                {t("cancel")}
+              </Button>
+            </div>
+          </form>
+        )}
+        {draft === null && (note.mine || isOwner(space)) && (
+          <p className="-mb-2 flex gap-3 text-caption">
+            {note.mine && (
+              <TextButton disabled={busy} onClick={() => setDraft(note.text)}>
+                {t("edit")}
+              </TextButton>
+            )}
+            <TextButton
+              aria-label={note.mine ? undefined : t("notes.delete.label", { name: firstName(note.author.name) })}
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => setAsking(true)}
+            >
+              {t("delete")}
+            </TextButton>
+          </p>
+        )}
+        {failed && <Problem className="mt-2">{t("error.retry")}</Problem>}
+        {asking && (
+          <ConfirmDialog
+            title={t("notes.delete.title")}
+            body={t("notes.delete.body")}
+            confirm={t("notes.delete.yes")}
+            cancel={t("keep")}
+            onConfirm={() =>
+              void apply(async () => {
+                const next = await deleteNote(space.id, link.id, note.id);
+                item.current?.closest("section")?.focus({ preventScroll: true });
+                return next;
+              })
+            }
+            onClose={() => setAsking(false)}
+          />
         )}
       </div>
-      {draft !== null ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save(draft);
-          }}
-          className="mt-1.5"
-        >
-          <textarea
-            autoFocus
-            aria-label={t("notes.add")}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            maxLength={NOTE_MAX}
-            rows={3}
-            className="field-sizing-content max-h-80 min-h-20 w-full resize-none rounded-input border border-line bg-surface px-3 py-2 font-serif text-note focus-visible:outline-2 focus-visible:outline-ink"
-          />
-          <div className="mt-2 flex gap-2">
-            <Button type="submit" disabled={busy}>
-              {t("space.save")}
-            </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
-              {t("space.cancel")}
-            </Button>
-          </div>
-        </form>
-      ) : text ? (
-        <p className="mt-0.5 font-serif text-note break-words whitespace-pre-wrap">{text}</p>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setDraft("")}
-          className="min-h-11 w-full text-left font-serif text-note text-muted focus-visible:outline-2 focus-visible:outline-ink"
-        >
-          {t("notes.add")}
-        </button>
-      )}
-      {problem}
-    </div>
+    </li>
+  );
+}
+
+// Stays at the bottom of the panel, under a long talk.
+function Reply({ link, onChange }: PartProps) {
+  const { space, refresh } = useSpace();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<MessageKey | null>(null);
+  // Kept until the note is sent, so trying again never adds it twice.
+  const id = useRef<string | null>(null);
+  const label = t(space.members.length > 1 ? "notes.reply" : "notes.add", { space: space.name });
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !text.trim()) return;
+    // An earlier try is in the list already, so this is another note.
+    const arrived = link.notes.find((note) => note.id === id.current);
+    if (arrived) id.current = null;
+    if (arrived?.text === text.trim()) {
+      setText("");
+      setProblem(null);
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    id.current ??= crypto.randomUUID();
+    try {
+      let next = await addNote(space.id, link.id, { id: id.current, text });
+      // An earlier try did arrive, with what was written then.
+      const sent = next.notes.find((note) => note.id === id.current);
+      if (sent && sent.text !== text.trim()) next = await editNote(space.id, link.id, sent.id, text);
+      onChange(next);
+      // What was typed meanwhile stays.
+      setText((now) => (now === text ? "" : now));
+      id.current = null;
+      refresh();
+    } catch (err) {
+      const full = err instanceof ApiError && err.code === "too_many_notes";
+      if (!isSignedOut(err)) setProblem(full ? "notes.full" : "error.retry");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form
+      onSubmit={send}
+      className="sticky bottom-0 border-t border-line bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
+    >
+      <div className="flex items-end gap-2">
+        <textarea
+          aria-label={label}
+          placeholder={label}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={NOTE_MAX}
+          rows={1}
+          className="field field-sizing-content max-h-40 min-w-0 flex-1 resize-none py-2.5"
+        />
+        <Button type="submit" disabled={busy || !text.trim()} className="desk:min-h-10">
+          {t("form.send")}
+        </Button>
+      </div>
+      {problem && <Problem className="mt-2">{t(problem)}</Problem>}
+    </form>
   );
 }

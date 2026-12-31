@@ -1,7 +1,7 @@
 // Where sign-in sends the person afterwards. The address comes from the URL, so
 // anyone can write it: only a page of this app is accepted, never another site.
 
-const fallback = "/feed";
+const fallback = "/";
 // Only used to parse the address; it never leaves this file.
 const base = "http://threadlink.invalid";
 

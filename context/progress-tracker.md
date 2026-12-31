@@ -7,10 +7,11 @@ The app is complete enough to try on one computer. The build order is in section
 None. What is left before testers needs a person: see Next Up.
 
 ## Last Completed Unit
-The web screens for everything the API does (tickets 10 and 12 to 18, with the web part of 20 and 21).
+Group spaces and the new design (`docs/superpowers/specs/2026-12-27-group-spaces-and-saas-design.md`), in the API and the web app.
 
-- `lib/space-context.tsx` keeps the space up to date. It asks every 30 seconds while the page is visible, with an ETag, and raises `version`; `lib/use-links.ts` then reads the lists again.
-- What a list shows is in the address (`/feed?view=…&q=…`). `ListDetail` puts the list and the open link side by side from 900px, and the link over the list below that.
+- A space holds up to 20 people and a person can be in 20 spaces. Every link has notes from everybody (`links`, `spaces`, migration `000009_group_spaces`).
+- `components/shell/account-gate.tsx` loads the person and their spaces, `spaces/[spaceId]/space-gate.tsx` the open space. `lib/live.ts` asks for news every 30 seconds while the page is visible; `lib/use-links.ts` then reads the lists again.
+- What a list shows is in the address (`/spaces/<id>?type=…&q=…`). An open link is beside the list from 900px and in its place below that.
 - A link that could not be sent waits in localStorage per person and space (`lib/unsent.ts`), and keeps its ID so it never arrives twice.
 - `public/sw.js` only shows notifications. It caches nothing.
 - `proxy.ts` gives every page a content security policy with a new nonce, so no page is static.

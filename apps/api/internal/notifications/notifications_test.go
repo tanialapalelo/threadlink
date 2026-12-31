@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -83,7 +84,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.maya = id(`INSERT INTO users (test_name, email, name) VALUES ('maya', '', 'Maya Putri')`)
 	f.ardi = id(`INSERT INTO users (test_name, email, name) VALUES ('ardi', '', 'Ardi')`)
-	space := id(`INSERT INTO spaces DEFAULT VALUES`)
+	space := id(`INSERT INTO spaces (name) VALUES ('Family')`)
 	f.exec(`INSERT INTO space_members (space_id, user_id, slot) VALUES ($1, $2, 1), ($1, $3, 2)`, space, f.maya, f.ardi)
 	link := id(`INSERT INTO links (id, space_id, sender_id, url, title, domain, type, preview_pending)
 	            VALUES (gen_random_uuid(), $1, $2, 'https://youtu.be/1', 'How Pixar works', 'youtu.be', 'video', false)`, space, f.maya)
@@ -98,9 +99,15 @@ func (f *fixture) exec(query string, args ...any) {
 	}
 }
 
-func (f *fixture) note(author string) {
+// note writes a note on the link and returns its event.
+func (f *fixture) note(author string) Event {
 	f.t.Helper()
-	f.exec(`INSERT INTO notes (link_id, author_id, text) VALUES ($1, $2, 'hi')`, f.event.LinkID, author)
+	e := f.event
+	e.About, e.ActorID = NewNote, author
+	if err := f.db.QueryRow(`INSERT INTO notes (link_id, author_id, text) VALUES ($1, $2, 'hi') RETURNING id`, e.LinkID, author).Scan(&e.NoteID); err != nil {
+		f.t.Fatal(err)
+	}
+	return e
 }
 
 func (f *fixture) addDevice(user, path string) {
@@ -119,9 +126,35 @@ func (f *fixture) notify(e Event) (string, error) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.exec(`DELETE FROM jobs`)
 	err = f.svc.Notify(context.Background(), payload, false)
+	// Then the job that this made for each person.
+	for _, job := range f.jobs() {
+		err = errors.Join(err, f.svc.Notify(context.Background(), job, false))
+	}
 	slices.Sort(f.push.sent) // they go out together
 	return strings.Join(f.push.sent, ","), err
+}
+
+func (f *fixture) jobs() []json.RawMessage {
+	f.t.Helper()
+	rows, err := f.db.Query(`SELECT payload FROM jobs WHERE kind = 'notify' ORDER BY id`)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var jobs []json.RawMessage
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			f.t.Fatal(err)
+		}
+		jobs = append(jobs, payload)
+	}
+	if err := rows.Err(); err != nil {
+		f.t.Fatal(err)
+	}
+	return jobs
 }
 
 func (f *fixture) want(e Event, devices string) {
@@ -131,30 +164,60 @@ func (f *fixture) want(e Event, devices string) {
 	}
 }
 
-func TestOnlyTheOtherPersonIsTold(t *testing.T) {
+func TestWhoIsTold(t *testing.T) {
 	f := newFixture(t)
+	person := func(name string, slot int) string {
+		var id string
+		if err := f.db.QueryRow(`INSERT INTO users (test_name, email, name) VALUES ($1, '', $1) RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if slot > 0 {
+			f.exec(`INSERT INTO space_members (space_id, user_id, slot, joined_at) VALUES ($1, $2, $3, now() - interval '1 day')`, f.event.SpaceID, id, slot)
+		}
+		f.addDevice(id, "/"+name)
+		return id
+	}
 	f.addDevice(f.maya, "/maya")
 	f.addDevice(f.ardi, "/ardi")
+	sari := person("sari", 3)
+	person("outsider", 0)
+	f.want(f.event, "/ardi,/sari")
+	// Joined while the message waited, so the link is not new to them.
+	f.exec(`UPDATE space_members SET joined_at = now() + interval '1 second' WHERE user_id = $1`, sari)
 	f.want(f.event, "/ardi")
+	f.want(f.note(f.maya), "/ardi")
+	f.exec(`DELETE FROM notes`)
+	f.exec(`UPDATE space_members SET joined_at = now() - interval '1 day' WHERE user_id = $1`, sari)
 
-	reply := f.event
-	reply.About, reply.ActorID = NewNote, f.ardi
-	f.want(reply, "") // written and taken back at once
-	f.note(f.ardi)
-	f.want(reply, "/maya")
+	// A note on Maya's link is for Maya and who else wrote there.
+	f.want(f.note(f.ardi), "/maya")
+	f.want(f.note(sari), "/ardi,/maya")
+	// What the sender adds to the link is for everyone, like the link.
+	f.exec(`DELETE FROM notes`)
+	f.want(f.note(f.maya), "/ardi,/sari")
 
-	// Once Ardi has left, nobody writes to him.
+	gone := f.note(f.ardi)
+	f.exec(`DELETE FROM notes`)
+	f.want(gone, "") // written and taken back at once
+
+	// Nobody writes to somebody who has left, also not when the job was waiting.
+	payload, err := json.Marshal(Event{About: NewLink, SpaceID: f.event.SpaceID, LinkID: f.event.LinkID, ActorID: f.maya, ToID: f.ardi})
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.exec(`UPDATE space_members SET left_at = now() WHERE user_id = $1`, f.ardi)
-	f.want(f.event, "")
+	f.push.sent = nil
+	if err := f.svc.Notify(context.Background(), payload, false); err != nil || len(f.push.sent) != 0 {
+		t.Fatalf("got %v %v", f.push.sent, err)
+	}
+	f.want(f.event, "/sari")
 }
 
 func TestSettingsAreRespected(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.addDevice(f.ardi, "/ardi")
-	note := f.event
-	note.About = NewNote
-	f.note(f.maya)
+	note := f.note(f.maya)
 	set := Settings{Links: false, Notes: true, QuietFrom: "22:00", QuietUntil: "07:00", Timezone: "Asia/Jakarta"}
 	if _, err := f.svc.Change(ctx, f.ardi, set); err != nil {
 		t.Fatal(err)
@@ -243,13 +306,13 @@ func TestDevices(t *testing.T) {
 }
 
 func TestTheMessage(t *testing.T) {
-	e := Event{About: NewLink, LinkID: "1"}
-	to := recipient{actorName: "Maya Putri", title: "How Pixar works"}
-	if got, want := to.message(e), (Message{"Maya sent a link", "How Pixar works", "/feed/1", "link-1"}); got != want {
+	e := Event{About: NewLink, SpaceID: "2", LinkID: "1"}
+	to := recipient{actorName: "Maya Putri", spaceName: "Family", title: "How Pixar works"}
+	if got, want := to.message(e), (Message{"Maya sent a link to Family", "How Pixar works", "/spaces/2/links/1", "link-1"}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	e.About = NewNote
-	if got := to.message(e).Title; got != "Maya added a note" {
+	if got := to.message(e).Title; got != "Maya added a note in Family" {
 		t.Errorf("got %s", got)
 	}
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { LoadingFeed } from "@/components/loading";
+import { Fragment, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Loading } from "@/components/loading";
 import { ServerProblem } from "@/components/server-problem";
 import { api, isSignedOut } from "@/lib/api";
 import { forgetDevice } from "@/lib/push";
@@ -14,9 +14,15 @@ function currentPage(): string {
   return window.location.pathname + window.location.search;
 }
 
+type Props = {
+  children: ReactNode;
+  /** What is around the page while there is nothing to show yet. */
+  frame?: ComponentType<{ children: ReactNode }>;
+};
+
 // Shows the signed-in pages only with a session. The access token lives in
 // memory, so after a reload the session is refreshed from the cookie first.
-export function SessionGate({ children }: { children: ReactNode }) {
+export function SessionGate({ children, frame: Frame = Fragment }: Props) {
   const router = useRouter();
   const [state, setState] = useState<"loading" | "ready" | "problem">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -54,15 +60,18 @@ export function SessionGate({ children }: { children: ReactNode }) {
   useEffect(() => onOtherTabSession(() => window.location.reload()), []);
 
   if (state === "ready") return children;
-  if (state === "problem") {
-    return (
-      <ServerProblem
-        onRetry={() => {
-          setState("loading");
-          setAttempt((n) => n + 1);
-        }}
-      />
-    );
-  }
-  return <LoadingFeed />;
+  return (
+    <Frame>
+      {state === "problem" ? (
+        <ServerProblem
+          onRetry={() => {
+            setState("loading");
+            setAttempt((n) => n + 1);
+          }}
+        />
+      ) : (
+        <Loading />
+      )}
+    </Frame>
+  );
 }

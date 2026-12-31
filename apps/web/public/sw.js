@@ -15,6 +15,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(message.title || "ThreadLink", {
       body: message.body,
       tag: message.tag,
+      // A second note on a link takes the place of the first, but not in silence.
+      renotify: Boolean(message.tag),
       icon: "/icons/192.png",
       badge: "/icons/badge.png",
       data: { page: message.page },
@@ -29,12 +31,12 @@ self.addEventListener("notificationclick", (event) => {
 
 async function open(page) {
   // Only ever a page of this app.
-  let url = new URL("/feed", self.location.origin);
+  let url = new URL("/", self.location.origin);
   try {
     const wanted = typeof page === "string" && new URL(page, self.location.origin);
     if (wanted && wanted.origin === self.location.origin) url = wanted;
   } catch {
-    // The feed, then.
+    // The start page, then.
   }
   const windows = await self.clients.matchAll({ type: "window" });
   for (const client of windows) {

@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isRefused, isSignedOut } from "./api";
-import { getPage, getTags, type Page, type TagCount } from "./links";
-import { useSpace } from "./space-context";
+import { getPage, getRecentNotes, getTags, type Page } from "./links";
+import { useLive } from "./live";
 
-async function readPages(spaceId: string, list: string, count: number): Promise<Page> {
-  let page = await getPage(spaceId, list, null);
-  for (let i = 1; i < count && page.next; i++) page = join(page, await getPage(spaceId, list, page.next));
+async function readPages(list: string, count: number): Promise<Page> {
+  let page = await getPage(list, null);
+  for (let i = 1; i < count && page.next; i++) page = join(page, await getPage(list, page.next));
   return page;
 }
 
@@ -18,12 +18,12 @@ function join(page: Page, more: Page): Page {
 }
 
 /**
- * A list of links that follows the space. `list` is "links" or "saved", with
- * its query. While another list loads, the previous one stays, and `current`
- * is false.
+ * A list of links that stays up to date. `list` is its address at the API,
+ * with the query. While another list loads, the previous one stays, and
+ * `current` is false.
  */
 export function useLinks(list: string) {
-  const { space, version, readFailed } = useSpace();
+  const { version, readFailed } = useLive();
   const [loaded, setLoaded] = useState<{ list: string; page: Page } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -33,7 +33,7 @@ export function useLinks(list: string) {
   useEffect(() => {
     let cancelled = false;
     if (pages.current.list !== list) pages.current = { list, count: 1 };
-    readPages(space.id, list, pages.current.count).then(
+    readPages(list, pages.current.count).then(
       (page) => {
         if (cancelled) return;
         setLoaded({ list, page });
@@ -48,13 +48,13 @@ export function useLinks(list: string) {
     return () => {
       cancelled = true;
     };
-  }, [space.id, list, version, attempt, readFailed]);
+  }, [list, version, attempt, readFailed]);
 
   async function loadMore() {
     if (!loaded?.page.next) return;
     setMore("loading");
     try {
-      const next = await getPage(space.id, loaded.list, loaded.page.next);
+      const next = await getPage(loaded.list, loaded.page.next);
       if (pages.current.list === loaded.list) pages.current.count++;
       // If it was read again meanwhile, that answer is newer.
       setLoaded((now) => (now === loaded ? { ...now, page: join(now.page, next) } : now));
@@ -79,19 +79,19 @@ export function useLinks(list: string) {
   };
 }
 
-/** The tags of the space, most used first. Null until they load. */
-export function useTags() {
-  const { space, version, readFailed } = useSpace();
-  const [tags, setTags] = useState<TagCount[] | null>(null);
+// Something of a space that stays up to date. `value` is null until it loads.
+function useRead<T>(spaceId: string, read: (spaceId: string) => Promise<T>) {
+  const { version, readFailed } = useLive();
+  const [loaded, setLoaded] = useState<{ spaceId: string; value: T } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    getTags(space.id).then(
-      (list) => {
+    read(spaceId).then(
+      (value) => {
         if (cancelled) return;
-        setTags(list);
+        setLoaded({ spaceId, value });
         setFailed(false);
       },
       (err: unknown) => {
@@ -103,14 +103,27 @@ export function useTags() {
     return () => {
       cancelled = true;
     };
-  }, [space.id, version, attempt, readFailed]);
+  }, [spaceId, read, version, attempt, readFailed]);
 
+  const value = loaded?.spaceId === spaceId ? loaded.value : null;
   return {
-    tags,
-    failed: failed && !tags,
+    value,
+    failed: failed && value === null,
     retry: () => {
       setFailed(false);
       setAttempt((n) => n + 1);
     },
   };
+}
+
+/** The tags of a space, most used first. */
+export function useTags(spaceId: string) {
+  const { value: tags, ...rest } = useRead(spaceId, getTags);
+  return { tags, ...rest };
+}
+
+/** The notes written last in a space, newest first. */
+export function useRecentNotes(spaceId: string) {
+  const { value: notes, ...rest } = useRead(spaceId, getRecentNotes);
+  return { notes, ...rest };
 }

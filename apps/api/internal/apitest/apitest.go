@@ -99,14 +99,22 @@ func (a *API) Space(tokens ...string) string {
 		Invite struct {
 			Code string `json:"code"`
 		} `json:"invite"`
-	}](a, a.Want(a.Call("POST", "/spaces", tokens[0], `{}`), 201, ""))
+	}](a, a.Want(a.Call("POST", "/spaces", tokens[0], `{"name":"Our space"}`), 201, ""))
 	for _, token := range tokens[1:] {
 		a.Want(a.Call("POST", "/invites/"+space.Invite.Code+"/accept", token, ""), 200, "")
 	}
 	return space.ID
 }
 
-// ID makes a link ID out of a number.
+// Me returns the ID of the owner of token.
+func (a *API) Me(token string) string {
+	a.T.Helper()
+	return Read[struct {
+		ID string `json:"id"`
+	}](a, a.Want(a.Call("GET", "/me", token, ""), 200, "")).ID
+}
+
+// ID makes a link or note ID out of a number.
 func ID(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
 
 // Send sends link n to the space.

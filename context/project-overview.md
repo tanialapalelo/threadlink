@@ -1,7 +1,9 @@
 # ThreadLink: Project Overview
 
 ## What this is
-ThreadLink is a shared link inbox for two people ("pairs") who want to send each other links (YouTube videos, Instagram Reels, articles, podcasts) with context, and revisit them intentionally instead of losing them in chat history.
+ThreadLink is a shared place for the links a small group sends each other (YouTube videos, Instagram Reels, articles, podcasts), with context, so they revisit them intentionally instead of losing them in chat history.
+
+Changed 2026-12-27: a space is for up to 20 people instead of exactly two, and a person can be in several. "Pair" below means a space, and the newer document wins: `docs/superpowers/specs/2026-12-27-group-spaces-and-saas-design.md`.
 
 Changed 2026-12-22: the first release is the web app and the API. It can be installed on a phone, and on Android it receives links from the share menu. Native apps come later. Where this file differs from `docs/superpowers/specs/2026-12-22-launch-design.md`, the launch design wins.
 
@@ -15,7 +17,7 @@ Changed 2026-12-22: the first release is the web app and the API. It can be inst
 ## Target users
 - Couples: share entertainment content (Netflix picks, travel inspiration, music) as a shared wish list. One partner is usually more active in discovering content.
 - Creative collaborators: two people on a shared project (designers, writers, indie founders) using it as a living, taggable reference board.
-- Best friends (future, post-launch): casual sharing, lower priority than the two segments above.
+- Added 2026-12-27: families, groups of friends and small teams, each with a space of their own. One person is often in several of them.
 
 ## Core user flow
 1. User A creates a named pair space (for example "You & Ardi") and invites User B via a shareable link or short code.
@@ -41,16 +43,15 @@ Changed 2026-12-22: the first release covers the web part of the text below.
 Everything listed under "Features: Phase 1 (MVP)" above, across iOS (full feature set plus Share Extension), Android (full feature set plus Share Sheet), and web (full feature set: pair creation/invite, pasting a link manually, sender/receiver notes, tags, and bookmarks, decided 2026-07-08, see architecture.md for the deviation from the original PRD-specified read-only web scope). Web has no equivalent to the OS share sheet since browsers don't expose one, so link sharing on web is manual-paste only; every other write action mirrors mobile.
 
 ## Out of scope (MVP)
-- Group spaces (3+ people): a space is always exactly one pair.
 - In-app media playback: links always open in the native app or browser (YouTube app, Safari, etc.), never rendered inside ThreadLink.
 - AI recommendations or link suggestions.
 - Public profiles or discovery features.
-- Full chat or messaging system (Phase 2 may add a 3-5 reply thread per link, not a general chat).
+- Full chat or messaging system. A link has a list of notes from everybody, without replies to a note (changed 2026-12-27).
 - Link expiration or auto-deletion.
 - Monetization or paywalls of any kind: no billing code until a billing spec is approved (changed 2026-12-22).
 
 ## Phase 2 (post-launch, not being built now)
-Light discussion thread per link (3-5 replies max), weekly digest email, auto-archive of links older than 90 days with no interaction, folder/project grouping, emoji reactions, iMessage/WhatsApp share extension.
+Weekly digest email, auto-archive of links older than 90 days with no interaction, folder/project grouping, emoji reactions, iMessage/WhatsApp share extension.
 
 ## Success criteria (from PRD success metrics)
 - 3-month target: 500 active pairs (both users active in 7 days), 5+ links shared per pair per week, 40% D30 retention (both users), 0.4 avg notes per shared link, 35% notification open rate.

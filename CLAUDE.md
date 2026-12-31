@@ -1,7 +1,7 @@
 # ThreadLink
 
 ## Read before implementing or making an architectural decision
-1. `docs/superpowers/specs/2026-12-22-launch-design.md`: what is being built and in which order. If another document disagrees with it, it wins
+1. `docs/superpowers/specs/2026-12-22-launch-design.md`: what is being built and in which order. If another document disagrees with it, it wins, except `docs/superpowers/specs/2026-12-27-group-spaces-and-saas-design.md`, which is newer: spaces for groups, routes and the look
 2. `docs/standards.md`: how code, tests and pull requests look here
 3. `context/architecture.md`: stack, system boundaries, invariants
 4. `context/project-overview.md`: product definition and scope

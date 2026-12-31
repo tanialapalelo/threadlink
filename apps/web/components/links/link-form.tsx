@@ -2,16 +2,16 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
+import { Problem } from "@/components/problem";
 import { TextField } from "@/components/text-field";
+import { useAccount } from "@/lib/account-context";
 import { ApiError, isSignedOut } from "@/lib/api";
 import { getPreview, sendLink, sendLinkAgain, type Preview } from "@/lib/links";
+import { useLive } from "@/lib/live";
 import { t, type MessageKey } from "@/lib/messages";
-import { useSpace } from "@/lib/space-context";
-import { otherName } from "@/lib/spaces";
 import { keepUnsent, unsentKey } from "@/lib/unsent";
 import { useTags } from "@/lib/use-links";
 import { findAddress } from "@/lib/web-address";
-import { ruleColour } from "./person";
 import { splitTags, TagField } from "./tag-field";
 import { linkTitle, Thumb } from "./thumb";
 
@@ -22,7 +22,6 @@ const problems: Record<string, MessageKey> = {
   bad_url: "form.problem.url",
   bad_tag: "form.problem.tag",
   too_many_tags: "form.problem.tags",
-  space_closed: "form.problem.closed",
   too_many_tries: "form.problem.wait",
 };
 
@@ -31,20 +30,27 @@ export function sendProblem(err: unknown): MessageKey {
   return (err instanceof ApiError && err.code && problems[err.code]) || "error.retry";
 }
 
-type Props = { initialUrl?: string; onSent: () => void };
+type Props = {
+  spaceId: string;
+  initialUrl?: string;
+  /** The person has to choose a space first. */
+  blocked?: boolean;
+  onSent: () => void;
+};
 
 // The address, a note and tags. Used in the sheet and for shared links.
-export function LinkForm({ initialUrl = "", onSent }: Props) {
-  const { me, space, refresh } = useSpace();
-  const { tags: used } = useTags();
+export function LinkForm({ spaceId, initialUrl = "", blocked = false, onSent }: Props) {
+  const { me } = useAccount();
+  const { refresh } = useLive();
+  const { tags: used } = useTags(spaceId);
   const [url, setUrl] = useState(initialUrl);
   const [note, setNote] = useState("");
   const [tags, setTags] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
-  // Kept for the same address while this form is open, so sending again after a
+  // Kept for the same address and space while this form is open, so sending again after a
   // problem never adds the link twice.
-  const tried = useRef<{ id: string; url: string } | null>(null);
+  const tried = useRef<{ id: string; url: string; spaceId: string } | null>(null);
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;
@@ -53,7 +59,6 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
     };
   }, []);
   const noteId = useId();
-  const name = otherName(space);
   const address = findAddress(url);
 
   async function send(event: FormEvent) {
@@ -64,15 +69,15 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
     }
     setBusy(true);
     setProblem(null);
-    const again = tried.current?.url === address;
-    if (!tried.current || !again) tried.current = { id: crypto.randomUUID(), url: address };
+    const again = tried.current?.url === address && tried.current.spaceId === spaceId;
+    if (!tried.current || !again) tried.current = { id: crypto.randomUUID(), url: address, spaceId };
     const link = { id: tried.current.id, url: address, note: note.trim(), tags: splitTags(tags) };
     try {
-      await (again ? sendLinkAgain : sendLink)(space.id, link);
+      await (again ? sendLinkAgain : sendLink)(spaceId, link);
     } catch (err) {
-      // Closed meanwhile: nobody sees the problem here, so the feed shows it.
+      // Closed meanwhile: nobody sees the problem here, so the list shows it.
       const keep = !shown.current || (err instanceof ApiError && err.kind === "network");
-      const kept = keep && keepUnsent(unsentKey(me.id, space.id), link);
+      const kept = keep && keepUnsent(unsentKey(me.id, spaceId), link);
       if (!kept) {
         if (!isSignedOut(err)) setProblem(sendProblem(err));
         setBusy(false);
@@ -84,7 +89,7 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
   }
 
   return (
-    <form onSubmit={send} className="flex flex-col gap-3.5">
+    <form onSubmit={send} className="flex flex-col gap-4">
       <div>
         <TextField
           label={t("form.url")}
@@ -99,34 +104,28 @@ export function LinkForm({ initialUrl = "", onSent }: Props) {
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          className="w-full"
         />
         {address && <PreviewBox address={address} />}
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={noteId} className="text-caption text-muted">
-          {name ? t("form.note", { name }) : t("form.note.alone")}
+        <label htmlFor={noteId} className="font-medium">
+          {t("form.note")} <span className="font-normal text-muted">{t("optional")}</span>
         </label>
         <textarea
           id={noteId}
           value={note}
           onChange={(e) => setNote(e.target.value)}
+          placeholder={t("form.note.placeholder")}
           maxLength={NOTE_MAX}
           rows={3}
-          className={`field-sizing-content max-h-60 min-h-20 resize-none rounded-input border border-l-2 border-line bg-surface px-3.5 py-2.5 font-serif text-note focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ruleColour(space, true).replace("border-", "border-l-")}`}
+          className="field field-sizing-content max-h-60 min-h-20 resize-none py-2.5"
         />
       </div>
       <TagField value={tags} onChange={setTags} used={(used ?? []).map((tag) => tag.name)} />
-      <div>
-        <Button type="submit" disabled={busy || !url.trim()} className="h-[50px] w-full">
-          {t("form.send")}
-        </Button>
-        {problem && (
-          <p role="alert" className="mt-2">
-            {t(problem)}
-          </p>
-        )}
-      </div>
+      <Button type="submit" disabled={busy || blocked || !url.trim()}>
+        {t("form.send")}
+      </Button>
+      {problem && <Problem>{t(problem)}</Problem>}
     </form>
   );
 }
@@ -161,11 +160,11 @@ function PreviewBox({ address }: { address: string }) {
   return (
     <div
       aria-busy={loading}
-      className="mt-2.5 flex items-center gap-[11px] rounded-input border border-line bg-surface p-2.5"
+      className="mt-2 flex items-center gap-3 rounded-control border border-line p-2"
     >
-      <Thumb link={preview} />
+      <Thumb link={preview} className="h-11 w-[72px] rounded-tag" />
       <div className="min-w-0 flex-1" role="status">
-        <b className="line-clamp-2 leading-[20px] font-medium break-words">{title}</b>
+        <b className="line-clamp-2 font-medium break-words">{title}</b>
         <small className="block truncate text-caption text-muted">
           {loading ? t("form.preview.loading") : title === preview.domain ? t("form.preview.none") : preview.domain}
         </small>

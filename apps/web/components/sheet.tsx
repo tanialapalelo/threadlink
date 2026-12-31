@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { createPortal } from "react-dom";
 import { t } from "@/lib/messages";
 import { Button } from "./button";
+import { IconButton } from "./icon-button";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const DRAG_TO_CLOSE_PX = 80;
@@ -20,7 +21,7 @@ export function useSheetClose() {
 
 type SheetProps = { title: string; onClose: () => void; children: ReactNode };
 
-// A bottom sheet on a phone, a centered dialog from 900px. Render it only while open.
+// A bottom sheet on a phone, a centered dialog on a computer. Render it only while open.
 // Focus goes to the element marked data-autofocus, otherwise to the first control in the content.
 export function Sheet({ title, onClose, children }: SheetProps) {
   const titleId = useId();
@@ -120,7 +121,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
         aria-labelledby={titleId}
         tabIndex={-1}
         style={drag ? { bottom: -drag } : undefined}
-        className="fixed inset-x-0 bottom-0 z-30 max-h-[90dvh] overflow-y-auto rounded-t-sheet bg-bg px-5 pt-2.5 pb-[calc(26px+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(32,29,24,0.12)] outline-none motion-safe:animate-[sheet-in_200ms_ease-out] min-[900px]:inset-x-auto min-[900px]:top-1/2 min-[900px]:bottom-auto min-[900px]:left-1/2 min-[900px]:w-[480px] min-[900px]:max-w-[calc(100vw-32px)] min-[900px]:-translate-x-1/2 min-[900px]:-translate-y-1/2 min-[900px]:rounded-frame min-[900px]:p-6 min-[900px]:shadow-none min-[900px]:motion-safe:animate-none"
+        className="fixed inset-x-0 bottom-0 z-30 max-h-[90dvh] overflow-y-auto rounded-t-sheet bg-bg px-5 pt-2.5 pb-[calc(24px+env(safe-area-inset-bottom))] outline-none motion-safe:animate-[sheet-in_200ms_ease-out] desk:inset-x-auto desk:top-1/2 desk:bottom-auto desk:left-1/2 desk:w-[480px] desk:max-w-[calc(100vw-32px)] desk:-translate-x-1/2 desk:-translate-y-1/2 desk:rounded-sheet desk:p-6 desk:shadow-xl desk:shadow-side/20 desk:motion-safe:animate-none"
       >
         <div
           data-testid="handle"
@@ -128,22 +129,17 @@ export function Sheet({ title, onClose, children }: SheetProps) {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
-          className="mx-auto -mt-2.5 flex h-6 w-24 touch-none items-center justify-center min-[900px]:hidden"
+          className="mx-auto -mt-2.5 flex h-6 w-24 touch-none items-center justify-center desk:hidden"
         >
           <span aria-hidden className="h-1 w-10 rounded-sm bg-control-off/60" />
         </div>
-        <div className="mb-1.5 flex items-center justify-between gap-3">
-          <h2 id={titleId} className="font-serif text-[22px] leading-tight font-medium">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id={titleId} className="min-w-0 text-title font-semibold break-words">
             {title}
           </h2>
-          <button
-            type="button"
-            onClick={close}
-            aria-label={t("sheet.close")}
-            className="-mr-3 flex min-h-11 min-w-11 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink"
-          >
-            <X aria-hidden strokeWidth={1.5} size={22} />
-          </button>
+          <IconButton label={t("sheet.close")} onClick={close} className="-mr-2">
+            <X aria-hidden strokeWidth={1.6} size={18} />
+          </IconButton>
         </div>
         <div ref={content}>{children}</div>
       </div>
@@ -164,18 +160,17 @@ type ConfirmProps = {
 function ConfirmButtons({ confirm, cancel, onConfirm }: Pick<ConfirmProps, "confirm" | "cancel" | "onConfirm">) {
   const close = useSheetClose();
   return (
-    <div className="grid gap-2">
+    <div className="flex flex-col gap-2 desk:flex-row-reverse">
       <Button
+        variant="danger"
         onClick={() => {
           onConfirm();
           close();
         }}
-        className="h-[50px] w-full"
       >
         {confirm}
       </Button>
-      {/* There is no red: the ink button says exactly what it does, and focus starts on the safe one. */}
-      <Button variant="secondary" data-autofocus onClick={close} className="h-[50px] w-full">
+      <Button variant="secondary" data-autofocus onClick={close}>
         {cancel}
       </Button>
     </div>

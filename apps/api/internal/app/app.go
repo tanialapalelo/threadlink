@@ -65,7 +65,7 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 	linkService := links.NewService(conn, previewService)
 	notificationService := notifications.NewService(conn, cfg.PushIdentity, out.Push, log)
 	perPerson := previews.PerPerson()
-	inside, always := links.Routes(linkService, perPerson, log)
+	inside, across := links.Routes(linkService, perPerson, log)
 
 	return App{
 		Clean: func(ctx context.Context) { previewService.KeepClean(ctx, log) },
@@ -75,8 +75,12 @@ func New(conn *sql.DB, cfg config.Config, out Outside, version string, log *slog
 				auth.NewHandler(authService, cfg.TestLogin, log)),
 			Routes: func(r chi.Router) {
 				spaces.Routes(spaces.NewService(conn), requireUser, spaces.Options{
-					TrustProxy: cfg.TrustProxy, Inside: inside, InsideAlways: always,
+					TrustProxy: cfg.TrustProxy, Inside: inside,
 				}, log)(r)
+				r.Group(func(r chi.Router) {
+					r.Use(requireUser)
+					across(r)
+				})
 				previews.Routes(previewService, requireUser, perPerson, log)(r)
 				notifications.Routes(notificationService, requireUser, log)(r)
 			},

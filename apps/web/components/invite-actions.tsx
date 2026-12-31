@@ -1,5 +1,6 @@
 "use client";
 
+import { Copy, Share } from "lucide-react";
 import { useState } from "react";
 import { t, type MessageKey } from "@/lib/messages";
 import { joinLink } from "@/lib/spaces";
@@ -7,9 +8,10 @@ import { Button } from "./button";
 
 // Share and copy for one invite. Render it in the browser only: it reads the
 // address and whether there is a share menu.
-export function InviteActions({ code, className = "" }: { code: string; className?: string }) {
+export function InviteActions({ code }: { code: string }) {
   const [note, setNote] = useState<MessageKey | null>(null);
-  const canShare = typeof navigator.share === "function";
+  // A computer can have a share menu too, but there people copy.
+  const canShare = typeof navigator.share === "function" && navigator.maxTouchPoints > 0;
 
   async function copy() {
     try {
@@ -21,15 +23,17 @@ export function InviteActions({ code, className = "" }: { code: string; classNam
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className={`grid gap-2 ${className}`}>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap gap-2 *:flex-1">
         {canShare && (
           // Closing the share menu without sharing is not a problem to report.
           <Button onClick={() => void navigator.share({ url: joinLink(code) }).catch(() => {})}>
+            <Share aria-hidden strokeWidth={1.6} size={18} />
             {t("invite.share")}
           </Button>
         )}
         <Button variant={canShare ? "secondary" : "primary"} onClick={copy}>
+          <Copy aria-hidden strokeWidth={1.6} size={18} />
           {t("invite.copy")}
         </Button>
       </div>

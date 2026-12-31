@@ -4,13 +4,14 @@ import { api } from "./api";
 
 export const linkTypes = ["video", "reel", "podcast", "article", "image"] as const;
 export type LinkType = (typeof linkTypes)[number];
-export type Sender = "me" | "other";
-
-export type Note = { mine: boolean; text: string };
+/** Who wrote or sent something. They may have left the space since. */
+export type Author = { id: string; name: string };
+export type Note = { id: string; author: Author; mine: boolean; text: string; created_at: string };
 export type Tag = { id: string; name: string };
 export type TagCount = Tag & { links: number };
 export type Link = {
   id: string;
+  space_id: string;
   url: string;
   /** Empty when the site gave none. */
   title: string;
@@ -18,16 +19,21 @@ export type Link = {
   domain: string;
   type: LinkType | "link";
   preview_pending: boolean;
+  sender: Author;
   /** Sent by the person asking. */
   mine: boolean;
   unseen: boolean;
   created_at: string;
-  /** The sender's first. */
+  /** All of them, oldest first. In a list only the one to show with it. */
   notes: Note[];
+  note_count: number;
   tags: Tag[];
   saved: boolean;
-  saved_by_other: boolean;
+  /** Who opened it, apart from the sender. Only when it is asked for alone. */
+  seen_by?: Author[];
 };
+/** A note in the list of the latest ones, with the link it is on. */
+export type RecentNote = Note & { link: Pick<Link, "id" | "title" | "domain" | "type" | "thumbnail_url"> };
 export type Preview = Pick<Link, "url" | "title" | "thumbnail_url" | "domain" | "type">;
 export type Page = {
   links: Link[];
@@ -41,12 +47,12 @@ export type Page = {
 export type NewLink = { id: string; url: string; note: string; tags: string[] };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
-const path = (spaceId: string, linkId: string) => `/spaces/${spaceId}/links/${linkId}`;
+const path = (spaceId: string, linkId: string) => `/spaces/${spaceId}/links/${encodeURIComponent(linkId)}`;
 
-/** `list` is "links" or "saved", with its query. */
-export async function getPage(spaceId: string, list: string, cursor: string | null): Promise<Page> {
+/** `list` is the address of a list of links, with its query. */
+export async function getPage(list: string, cursor: string | null): Promise<Page> {
   const query = cursor ? `${list.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
-  return (await api.request(`/spaces/${spaceId}/${list}${query}`)) as Page;
+  return (await api.request(list + query)) as Page;
 }
 
 export type News = { unseen: number; etag: string | null };
@@ -79,7 +85,12 @@ export async function sendLink(spaceId: string, link: NewLink): Promise<Link> {
  */
 export async function sendLinkAgain(spaceId: string, link: NewLink): Promise<void> {
   const sent = await sendLink(spaceId, link);
-  if ((sent.notes.find((n) => n.mine)?.text ?? "") !== link.note) await putNote(spaceId, sent.id, link.note);
+  const first = sent.notes.find((n) => n.mine);
+  if (link.note && !first) await addNote(spaceId, sent.id, { id: crypto.randomUUID(), text: link.note });
+  else if (first && link.note !== first.text) {
+    if (link.note) await editNote(spaceId, sent.id, first.id, link.note);
+    else await deleteNote(spaceId, sent.id, first.id);
+  }
   const has = new Set(sent.tags.map((tag) => tag.name.toLowerCase()));
   for (const name of link.tags) if (!has.has(name.toLowerCase())) await addTag(spaceId, sent.id, name);
 }
@@ -92,10 +103,21 @@ export async function markSeen(spaceId: string, linkId: string): Promise<void> {
   await api.request(`${path(spaceId, linkId)}/seen`, { method: "PUT" });
 }
 
-/** An empty text deletes the note. */
-export async function putNote(spaceId: string, linkId: string, text: string): Promise<Link> {
-  const init = text.trim() ? json("PUT", { text }) : { method: "DELETE" };
-  return (await api.request(`${path(spaceId, linkId)}/note`, init)) as Link;
+/** Its ID is made here, so sending it again never adds it twice. */
+export async function addNote(spaceId: string, linkId: string, note: { id: string; text: string }): Promise<Link> {
+  return (await api.request(`${path(spaceId, linkId)}/notes`, json("POST", note))) as Link;
+}
+
+export async function editNote(spaceId: string, linkId: string, noteId: string, text: string): Promise<Link> {
+  return (await api.request(`${path(spaceId, linkId)}/notes/${noteId}`, json("PATCH", { text }))) as Link;
+}
+
+export async function deleteNote(spaceId: string, linkId: string, noteId: string): Promise<Link> {
+  return (await api.request(`${path(spaceId, linkId)}/notes/${noteId}`, { method: "DELETE" })) as Link;
+}
+
+export async function getRecentNotes(spaceId: string): Promise<RecentNote[]> {
+  return ((await api.request(`/spaces/${spaceId}/notes`)) as { notes: RecentNote[] }).notes;
 }
 
 export async function setSaved(spaceId: string, linkId: string, saved: boolean): Promise<Link> {

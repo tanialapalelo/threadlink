@@ -83,7 +83,7 @@ func TestAtMostTwentyTagsOnALink(t *testing.T) {
 func TestSavedIsPersonal(t *testing.T) {
 	p := newPair(t)
 	saved := func(token, query string) links.SavedPage {
-		return apitest.Read[links.SavedPage](p.API, p.Want(p.Call("GET", "/spaces/"+p.space+"/saved"+query, token, ""), 200, ""))
+		return apitest.Read[links.SavedPage](p.API, p.Want(p.Call("GET", "/saved"+query, token, ""), 200, ""))
 	}
 	p.Fill("Alya", p.space, 32)
 	// Saved in the opposite order, so the time of saving decides.
@@ -91,7 +91,7 @@ func TestSavedIsPersonal(t *testing.T) {
 		p.Want(p.Call("PUT", p.path("/"+apitest.ID(i)+"/saved"), p.budi, ""), 200, "")
 	}
 	first := saved(p.budi, "")
-	if len(first.Links) != 30 || first.Next == nil || first.Links[0].ID != apitest.ID(0) || !first.Links[0].Saved || first.Links[0].SavedByOther {
+	if len(first.Links) != 30 || first.Next == nil || first.Links[0].ID != apitest.ID(0) || !first.Links[0].Saved {
 		t.Fatalf("first page: %d links, %+v", len(first.Links), first.Links[0])
 	}
 	if last := saved(p.budi, "?cursor="+*first.Next); len(last.Links) != 2 || last.Next != nil || last.Links[1].ID != apitest.ID(31) {
@@ -100,7 +100,7 @@ func TestSavedIsPersonal(t *testing.T) {
 	if got := saved(p.alya, ""); len(got.Links) != 0 {
 		t.Fatalf("the other person's list: %+v", got)
 	}
-	if l := p.link(p.alya, 5); l.Saved || !l.SavedByOther {
+	if l := p.link(p.alya, 5); l.Saved {
 		t.Fatalf("the other person sees %+v", l)
 	}
 	p.Want(p.Call("DELETE", p.path("/"+apitest.ID(0)+"/saved"), p.budi, ""), 200, "")
@@ -114,20 +114,23 @@ func TestSearch(t *testing.T) {
 	p.Send(p.alya, p.space, 1, "https://kyotojournal.com/november", "the Arashiyama section")
 	p.Send(p.budi, p.space, 2, "https://open.spotify.com/episode/cafe", "the owner trained in Kyoto, 100% worth it")
 	p.Send(p.budi, p.space, 3, pixar, "")
+	p.Want(p.Call("POST", p.path("/"+apitest.ID(3)+"/tags"), p.budi, `{"name":"film night"}`), 200, "")
 	p.DoJobs()
 
+	me, other := p.Me(p.alya), p.Me(p.budi)
 	for query, want := range map[string]string{
 		"q=kyoto":                  "2,1",
 		"q=KYOTO+arashiyama":       "1", // words in different places
 		"q=kyoto+ramen":            "",
 		"q=spotify":                "2",
+		"q=night+pixar":            "3", // a tag and the title
 		"q=100%25":                 "2",
 		"q=%25":                    "2", // a character, not "anything"
 		"q=_":                      "",
 		"q=%5C":                    "",
 		"q=":                       "3,2,1",
-		"q=kyoto&from=me":          "1",
-		"q=kyoto&from=other":       "2",
+		"q=kyoto&from=" + me:       "1",
+		"q=kyoto&from=" + other:    "2",
 		"type=video":               "3",
 		"q=kyoto&type=video":       "",
 		"unseen=true&type=podcast": "2",

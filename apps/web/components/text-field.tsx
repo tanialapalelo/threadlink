@@ -8,18 +8,18 @@ export function TextField({ label, error, className = "", ...rest }: Props) {
   const errorId = `${id}-error`;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-caption text-muted">
+      <label htmlFor={id} className="font-medium">
         {label}
       </label>
       <input
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={`min-h-11 rounded-input border border-line bg-surface px-3.5 text-body text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${className}`}
+        className={`field ${className}`}
         {...rest}
       />
       {error && (
-        <p id={errorId} className="text-caption text-ink">
+        <p id={errorId} className="text-caption text-danger">
           {error}
         </p>
       )}

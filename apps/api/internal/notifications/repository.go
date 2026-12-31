@@ -98,20 +98,61 @@ func (r repository) devices(ctx context.Context, userID, serverKey string) ([]de
 	return devices, nil
 }
 
-// recipient is the other person, if both are still in the open space and the
-// link and note are still there. Otherwise sql.ErrNoRows.
+// happened is an event that still holds: who did it is in the space, and the
+// link and note are there. Who joined after it is not told. $1 to $4 are the
+// link, space, actor and note.
+const happened = `
+	FROM links l
+	JOIN spaces s ON s.id = l.space_id
+	JOIN space_members me ON me.space_id = s.id AND me.user_id = $3 AND me.left_at IS NULL
+	JOIN users actor ON actor.id = me.user_id
+	JOIN space_members other ON other.space_id = s.id AND other.user_id <> $3 AND other.left_at IS NULL
+	WHERE l.id = $1 AND l.space_id = $2
+	  AND CASE WHEN $4::uuid IS NULL THEN other.joined_at <= l.created_at
+	      ELSE EXISTS (SELECT 1 FROM notes n WHERE n.id = $4 AND n.link_id = l.id AND n.author_id = $3
+	                   AND other.joined_at <= n.created_at) END`
+
+func (e Event) args() []any {
+	var note any
+	if e.NoteID != "" {
+		note = e.NoteID
+	}
+	return []any{e.LinkID, e.SpaceID, e.ActorID, note}
+}
+
+// audience returns who should hear about an event. For a link, and for a note
+// of the person who sent it, that is everyone else. For any other note it is
+// who sent the link and who wrote on it.
+func (r repository) audience(ctx context.Context, e Event) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT other.user_id `+happened+`
+	  AND ($4::uuid IS NULL OR l.sender_id = $3 OR other.user_id = l.sender_id
+	       OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.author_id = other.user_id))
+	ORDER BY other.slot`, e.args()...)
+	if err != nil {
+		return nil, fmt.Errorf("find who to notify: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var people []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("find who to notify: %w", err)
+		}
+		people = append(people, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find who to notify: %w", err)
+	}
+	return people, nil
+}
+
+// recipient is what the message to e.ToID needs. It is sql.ErrNoRows when the
+// event no longer holds, or they have left.
 func (r repository) recipient(ctx context.Context, e Event) (recipient, error) {
 	var to recipient
 	err := r.db.QueryRowContext(ctx,
-		`SELECT other.user_id, actor.name, COALESCE(NULLIF(l.title, ''), l.domain)
-		 FROM links l
-		 JOIN spaces s ON s.id = l.space_id AND s.closed_at IS NULL
-		 JOIN space_members me ON me.space_id = s.id AND me.user_id = $3 AND me.left_at IS NULL
-		 JOIN users actor ON actor.id = me.user_id
-		 JOIN space_members other ON other.space_id = s.id AND other.user_id <> $3 AND other.left_at IS NULL
-		 WHERE l.id = $1 AND l.space_id = $2
-		   AND (NOT $4 OR EXISTS (SELECT 1 FROM notes n WHERE n.link_id = l.id AND n.author_id = $3))`,
-		e.LinkID, e.SpaceID, e.ActorID, e.About == NewNote).Scan(&to.userID, &to.actorName, &to.title)
+		`SELECT actor.name, COALESCE(s.name, ''), COALESCE(NULLIF(l.title, ''), l.domain) `+happened+` AND other.user_id = $5`,
+		append(e.args(), e.ToID)...).Scan(&to.actorName, &to.spaceName, &to.title)
 	if err != nil {
 		return recipient{}, fmt.Errorf("find who to notify: %w", err)
 	}

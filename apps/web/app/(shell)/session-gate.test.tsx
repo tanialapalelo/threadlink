@@ -15,7 +15,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   // A fresh API client per test, so no access token is left from the last one.
   vi.resetModules();
-  window.history.replaceState(null, "", "/feed");
+  window.history.replaceState(null, "", "/saved");
   refresh = () => json(200, { access_token: "access" });
   fetchMock = vi.fn(async (url: string) => {
     if (url === "/api/auth/refresh") return refresh();
@@ -101,12 +101,12 @@ test("a session that ends while the app is open goes to sign-in with the signed-
   );
   await expect(api.request("/spaces")).rejects.toMatchObject({ kind: "signed_out" });
 
-  expect(replace).toHaveBeenCalledWith("/signin?next=%2Ffeed&ended=1");
+  expect(replace).toHaveBeenCalledWith("/signin?next=%2Fsaved&ended=1");
 });
 
 test("reloads when somebody signs in or out in another tab", async () => {
   const reload = vi.fn();
-  vi.stubGlobal("location", { ...window.location, pathname: "/feed", search: "", reload });
+  vi.stubGlobal("location", { ...window.location, pathname: "/saved", search: "", reload });
   await renderGate();
   await screen.findByText("signed-in page");
   fireEvent(window, new StorageEvent("storage", { key: "something-else" }));
