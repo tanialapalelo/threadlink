@@ -1,0 +1,96 @@
+# ThreadLink on a server. The settings come from a file outside the repo;
+# docs/deploy.md says which ones there are. Start it with deploy/deploy.sh.
+name: ${PROJECT:-threadlink-live}
+
+services:
+  db:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      # Only for looking after the database. The API uses threadlink, see below.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?is required}
+      POSTGRES_DB: threadlink
+      APP_PASSWORD: ${DB_PASSWORD:?is required}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./create-user.sh:/docker-entrypoint-initdb.d/create-user.sh:ro
+    networks: [inside]
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+    healthcheck:
+      # Over the network, because the first start listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U threadlink -d threadlink"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    image: ghcr.io/tanialapalelo/threadlink-api:${VERSION:?is required}
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgres://threadlink:${DB_PASSWORD}@db:5432/threadlink?sslmode=disable
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?is required}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?is required}
+      # Has to be in the file, so that nobody opens sign-in by accident.
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS?is required, empty lets everyone in}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${APP_URL:?is required}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      TRUST_PROXY: "true" # nginx is the only way in: the port below is local
+    ports:
+      - "127.0.0.1:${API_PORT:-3071}:8080"
+    networks: [inside, outside]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/tanialapalelo/threadlink-web:${VERSION}
+    restart: unless-stopped
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      SITE_URL: ${SITE_URL:-}
+      SHORTCUT_URL: ${SHORTCUT_URL:-}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3070}:3000"
+    networks: [web] # it never talks to the API or the database itself
+    mem_limit: 512m
+    read_only: true
+    tmpfs: [/tmp, "/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/signin').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  # The database is not reachable from outside, and cannot reach out.
+  inside:
+    internal: true
+  # Fixed, so the firewall can keep link previews away from the server itself.
+  outside:
+    ipam:
+      config:
+        - subnet: ${API_SUBNET:-172.30.71.0/24}
+  web:
+
+volumes:
+  db-data:

@@ -76,6 +76,37 @@ func TestMigrateFromFourCopies(t *testing.T) {
 	wg.Wait()
 }
 
+// Going back to the version before must work after a migration.
+func TestMigrateLeavesANewerDatabaseAlone(t *testing.T) {
+	dsn := emptyDatabase(t)
+	if err := db.Migrate(dsn); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(t.Context(), `UPDATE schema_migrations SET version = 900000`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(dsn); err != nil {
+		t.Fatalf("got %v, want the older version to start", err)
+	}
+	var version int
+	if err := conn.QueryRowContext(t.Context(), `SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != 900000 {
+		t.Errorf("version is %d (%v), want it unchanged", version, err)
+	}
+
+	// Half a migration needs a person, also when it is a newer one.
+	if _, err := conn.ExecContext(t.Context(), `UPDATE schema_migrations SET dirty = true`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(dsn); err == nil {
+		t.Error("a migration that stopped halfway was ignored")
+	}
+}
+
 func TestMigrateHidesPassword(t *testing.T) {
 	err := db.Migrate("postgres://u:hunter2@127.0.0.1:1/x?sslmode=disable")
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
