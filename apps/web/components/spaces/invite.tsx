@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, TextButton } from "@/components/button";
 import { InviteActions } from "@/components/invite-actions";
 import { Problem } from "@/components/problem";
@@ -99,14 +99,42 @@ export function Invite({ children }: { children: ReactNode }) {
 
 /** Above the links while this person is the only one in the space. */
 export function InviteStrip() {
-  const { space } = useSpace();
+  const { space, setSpace } = useSpace();
+  const section = useRef<HTMLElement>(null);
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+
+  async function make() {
+    setState("busy");
+    try {
+      const next = await newInvite(space.id);
+      section.current?.focus({ preventScroll: true });
+      setSpace(next);
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+
   return (
-    <section className="mb-5 flex max-w-[1080px] flex-col gap-4 rounded-card bg-accent-soft px-5 py-4 @min-[600px]:flex-row @min-[600px]:items-center">
+    <section
+      ref={section}
+      tabIndex={-1}
+      className="mb-5 outline-none flex max-w-[1080px] flex-col gap-4 rounded-card bg-accent-soft px-5 py-4 @min-[600px]:flex-row @min-[600px]:items-center"
+    >
       <div className="min-w-0 flex-1">
         <h2 className="text-card font-medium break-words">{t("invite.title", { space: space.name })}</h2>
         <p className="text-muted">{t("invite.body")}</p>
       </div>
-      {space.invite ? <InviteActions code={space.invite.code} /> : <Invite>{t("invite.make")}</Invite>}
+      {space.invite ? (
+        <InviteActions code={space.invite.code} />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Button disabled={state === "busy"} onClick={make}>
+            {t("invite.make")}
+          </Button>
+          {state === "failed" && <Problem>{t("error.retry")}</Problem>}
+        </div>
+      )}
     </section>
   );
 }

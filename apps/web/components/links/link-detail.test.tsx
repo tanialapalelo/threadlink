@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Space } from "@/lib/spaces";
 import { aLink, aNote, asMember, json, renderInSpace, spaceApi, together } from "@/test-helpers";
@@ -76,6 +76,30 @@ test("a reply is sent once, also when the first answer was lost", async () => {
   await waitFor(() => expect(field).toHaveValue(""));
   const ids = api.calls(`POST ${at}/notes`).map(([, init]) => JSON.parse(String(init?.body)).id);
   expect(ids[0]).toBe(ids[1]);
+});
+
+test("a new note after a try that did arrive does not replace it", async () => {
+  const api = renderDetail(aLink(), { [`POST ${at}/notes`]: () => json(502, {}) });
+  const field = await screen.findByLabelText("Reply to Weekend plans");
+  fireEvent.change(field, { target: { value: "Yes!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByRole("alert");
+  const id = JSON.parse(String(api.calls(`POST ${at}/notes`)[0][1]?.body)).id;
+
+  // The next check finds it, and so does the panel.
+  api.routes[`GET ${at}`] = () => json(200, aLink({ notes: [{ ...mine, id }] }));
+  api.routes["GET /spaces/s1/links?unseen=true"] = () => json(502, {});
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  api.routes["GET /spaces/s1/links?unseen=true"] = () => json(200, { links: [], next: null, unseen: 0 });
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  expect(await screen.findByText("Yes!", { selector: "p" })).toBeInTheDocument();
+
+  api.routes[`POST ${at}/notes`] = () => json(200, aLink({ notes: [{ ...mine, id }, aNote({ id: "n3", text: "Another" })] }));
+  fireEvent.change(field, { target: { value: "Another" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(field).toHaveValue(""));
+  expect(JSON.parse(String(api.calls(`POST ${at}/notes`)[1][1]?.body)).id).not.toBe(id);
+  expect(api.calls(`PATCH ${at}/notes/${id}`)).toHaveLength(0);
 });
 
 test("your own note can be changed, and somebody else’s only deleted by the owner", async () => {

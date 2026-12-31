@@ -64,11 +64,14 @@ export function SearchField({ className = "", autoFocus = false }: { className?:
   const space = useSpaceIfAny()?.space;
   const filters = readFilters(useSearchParams());
   const [text, setText] = useState(filters.q);
+  const [asked, setAsked] = useState<string[]>([]);
   // Changed by something else than typing, such as Back or Show all.
   const [shown, setShown] = useState(filters.q);
   if (shown !== filters.q) {
     setShown(filters.q);
-    if (text.trim() !== filters.q) setText(filters.q);
+    // What this field asked for can arrive while more is typed.
+    if (asked.includes(filters.q)) setAsked(asked.slice(asked.indexOf(filters.q) + 1));
+    else if (text.trim() !== filters.q) setText(filters.q);
   }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -85,6 +88,7 @@ export function SearchField({ className = "", autoFocus = false }: { className?:
 
   function show(q: string) {
     clearTimeout(timer.current);
+    if (q.trim() !== filters.q) setAsked((now) => [...now, q.trim()]);
     router.replace(pathname + writeFilters({ ...filters, q }), { scroll: false });
   }
   const label = space ? t("search.space", { space: space.name }) : t("search.label");
@@ -184,7 +188,7 @@ export function FilterRow({ filters }: { filters: Filters }) {
         )}
       </nav>
       <div className="ml-auto flex shrink-0 items-center gap-2 pl-3">
-        {space.members.length > 1 && (
+        {(space.members.length > 1 || filters.from) && (
           <Select
             label={t("filter.from")}
             value={filters.from}
@@ -195,6 +199,9 @@ export function FilterRow({ filters }: { filters: Filters }) {
                 value: m.id,
                 label: m.you ? t("filter.from.you") : t("filter.from.name", { name: firstName(m.name) }),
               })),
+              ...(filters.from && !space.members.some((m) => m.id === filters.from)
+                ? [{ value: filters.from, label: t("filter.from.left") }]
+                : []),
             ]}
           />
         )}

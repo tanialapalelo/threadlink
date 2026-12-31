@@ -80,6 +80,28 @@ test("an empty space has the form for the first link", async () => {
   expect(screen.queryByRole("heading", { name: /^Invite people/ })).not.toBeInTheDocument();
 });
 
+test("what somebody writes stays when the first link of somebody else arrives", async () => {
+  let tag = "a";
+  const api = renderHome("", {
+    [list]: () => json(200, aPage([])),
+    [`${list}?unseen=true`]: () =>
+      new Response(JSON.stringify({ ...aPage([]), unseen: 0 }), { status: 200, headers: { ETag: tag } }),
+  });
+  fireEvent.change(await screen.findByLabelText("Link"), { target: { value: "example.com/a" } });
+  fireEvent.input(screen.getByLabelText("Note optional"), { target: { value: "Mine" } });
+  api.routes[list] = () => json(200, aPage([aLink()]));
+  tag = "b";
+  act(() => void window.dispatchEvent(new Event("online")));
+  expect(await screen.findByText("Kyoto by train")).toBeInTheDocument();
+  expect(screen.getByLabelText("Note optional")).toHaveValue("Mine");
+});
+
+test("the filter on somebody who left can be taken off", async () => {
+  renderHome("from=gone", { [`${list}?from=gone`]: () => json(200, aPage([])) }, { ...together, members: [maya] });
+  expect(await screen.findByLabelText("Who sent it")).toHaveValue("gone");
+  expect(screen.getByRole("option", { name: "From somebody who left" })).toBeInTheDocument();
+});
+
 test("somebody alone is asked to invite, with the link at hand", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText }, maxTouchPoints: 0 });

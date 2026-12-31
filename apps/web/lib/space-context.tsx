@@ -41,7 +41,7 @@ type Props = {
 
 // Keeps one space up to date while the page is visible.
 export function SpaceProvider({ initial, onGone, children }: Props) {
-  const { me, refresh: refreshAccount } = useAccount();
+  const { me, refresh: refreshAccount, arrived } = useAccount();
   const [space, setSpaceOnly] = useState(initial);
   const [unseen, setUnseen] = useState(0);
   const etag = useRef<string | null>(null);
@@ -67,6 +67,10 @@ export function SpaceProvider({ initial, onGone, children }: Props) {
   const live = useChecks(look, { atOnce: true });
   const { version, refresh } = live;
 
+  // Their own list has them now.
+  useEffect(() => {
+    if (arrived > 0) refresh();
+  }, [arrived, refresh]);
   // The list of spaces shows the same name and what is unread.
   useEffect(() => {
     if (version > 0) refreshAccount();

@@ -11,6 +11,7 @@ import { SignInButtons } from "@/components/sign-in-buttons";
 import { EnterCode, spaceProblem } from "@/components/spaces/space-forms";
 import { api, ApiError, isSignedOut } from "@/lib/api";
 import { t, type MessageKey } from "@/lib/messages";
+import { onOtherTabSession } from "@/lib/session-tabs";
 import { acceptInvite, isCode, lookUpInvite, readCode, type InvitePreview } from "@/lib/spaces";
 
 type State =
@@ -65,6 +66,9 @@ export function Join({ code: typed, googleClientId, siteUrl, testLogin }: Props)
       cancelled = true;
     };
   }, [attempt, load]);
+
+  // Somebody else signed in: this page must not join as the one before.
+  useEffect(() => onOtherTabSession(() => window.location.reload()), []);
 
   async function join(preview: InvitePreview) {
     if (joining.current) return;

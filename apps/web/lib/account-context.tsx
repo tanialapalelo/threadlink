@@ -9,6 +9,8 @@ export type AccountState = {
   me: Person;
   /** Reads the person and their spaces again, after a change. */
   refresh: () => void;
+  /** Goes up when links that waited on this device were sent. */
+  arrived: number;
 };
 
 const AccountContext = createContext<AccountState | null>(null);
@@ -35,8 +37,13 @@ export function AccountProvider({ initial, children }: { initial: Person; childr
   const live = useChecks(look, { atOnce: false });
 
   const { refresh } = live;
-  useSendWaiting(me, refresh);
-  const value = useMemo(() => ({ me, refresh }), [me, refresh]);
+  const [arrived, setArrived] = useState(0);
+  const onSent = useCallback(() => {
+    setArrived((n) => n + 1);
+    refresh();
+  }, [refresh]);
+  useSendWaiting(me, onSent);
+  const value = useMemo(() => ({ me, refresh, arrived }), [me, refresh, arrived]);
   return (
     <AccountContext.Provider value={value}>
       <LiveContext.Provider value={live}>{children}</LiveContext.Provider>

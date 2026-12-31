@@ -30,10 +30,16 @@ export function sendProblem(err: unknown): MessageKey {
   return (err instanceof ApiError && err.code && problems[err.code]) || "error.retry";
 }
 
-type Props = { spaceId: string; initialUrl?: string; onSent: () => void };
+type Props = {
+  spaceId: string;
+  initialUrl?: string;
+  /** The person has to choose a space first. */
+  blocked?: boolean;
+  onSent: () => void;
+};
 
 // The address, a note and tags. Used in the sheet and for shared links.
-export function LinkForm({ spaceId, initialUrl = "", onSent }: Props) {
+export function LinkForm({ spaceId, initialUrl = "", blocked = false, onSent }: Props) {
   const { me } = useAccount();
   const { refresh } = useLive();
   const { tags: used } = useTags(spaceId);
@@ -116,7 +122,7 @@ export function LinkForm({ spaceId, initialUrl = "", onSent }: Props) {
         />
       </div>
       <TagField value={tags} onChange={setTags} used={(used ?? []).map((tag) => tag.name)} />
-      <Button type="submit" disabled={busy || !url.trim()}>
+      <Button type="submit" disabled={busy || blocked || !url.trim()}>
         {t("form.send")}
       </Button>
       {problem && <Problem>{t(problem)}</Problem>}

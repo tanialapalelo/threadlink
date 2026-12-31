@@ -46,7 +46,7 @@ function Title({ link, href, words = [] }: Pick<Props, "link" | "href" | "words"
         href={href}
         scroll={false}
         replace={beside}
-        onClick={beside ? undefined : leftList}
+        onClick={beside ? undefined : () => leftList(href)}
         aria-current={pathname.endsWith(`/${link.id}`) ? "page" : undefined}
         className="outline-none after:absolute after:inset-0"
       >

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { Empty } from "@/components/empty";
 import { askAboutNotifications } from "@/components/notifications/ask";
@@ -22,7 +23,10 @@ export function SpaceLinks({ filters }: { filters: Filters }) {
   const total = list.page?.total ?? 0;
   const address = writeFilters(filters);
 
-  let empty = <FirstLink />;
+  const first = list.page?.links.length === 0 && !list.failed && waiting.links.length === 0;
+  const [writing, setWriting] = useState(false);
+
+  let empty: ReactNode = null;
   if (filters.q) empty = <NoMatch filters={filters} others={list.page?.total_anywhere ?? 0} />;
   else if (filters.unread) empty = <Empty title={t("links.empty.unread")} />;
   else if (query) empty = <Empty title={t("links.empty.filter")} />;
@@ -32,6 +36,7 @@ export function SpaceLinks({ filters }: { filters: Filters }) {
       <p role="status" className="pb-3 text-caption text-muted empty:hidden">
         {filters.q && total > 0 && linkCount(total)}
       </p>
+      {!query && (first || writing) && <FirstLink isFirst={first} onWriting={setWriting} />}
       <LinkList
         list={list}
         hrefOf={(link) => `/spaces/${space.id}/links/${link.id}${address}`}
@@ -44,16 +49,28 @@ export function SpaceLinks({ filters }: { filters: Filters }) {
   );
 }
 
-// The form itself, so that a new space has something to do in it.
-function FirstLink() {
+type FirstLinkProps = { isFirst: boolean; onWriting: (writing: boolean) => void };
+
+// The form itself, so that a new space has something to do in it. Once somebody
+// writes in it, it stays when a link of somebody else arrives.
+function FirstLink({ isFirst, onWriting }: FirstLinkProps) {
   const { space } = useSpace();
+  useEffect(() => () => onWriting(false), [onWriting]);
   return (
-    <section className="mx-auto mt-2 max-w-[560px] desk:mt-10 desk:rounded-card desk:border desk:border-line desk:p-6">
-      <h2 className="text-title font-semibold">{t("links.empty")}</h2>
+    <section
+      onInput={() => onWriting(true)}
+      className="mb-8 mx-auto mt-2 max-w-[560px] desk:mt-10 desk:rounded-card desk:border desk:border-line desk:p-6"
+    >
+      <h2 className="text-title font-semibold">{t(isFirst ? "links.empty" : "links.add")}</h2>
       <p className="mt-0.5 mb-5 text-muted">
         {t(space.members.length > 1 ? "links.empty.hint" : "links.empty.alone")}
       </p>
-      <LinkForm spaceId={space.id} onSent={askAboutNotifications} />
+      <LinkForm spaceId={space.id} 
+        onSent={() => {
+          onWriting(false);
+          askAboutNotifications();
+        }}
+      />
     </section>
   );
 }

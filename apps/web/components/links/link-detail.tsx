@@ -496,6 +496,14 @@ function Reply({ link, onChange }: PartProps) {
   async function send(event: FormEvent) {
     event.preventDefault();
     if (busy || !text.trim()) return;
+    // An earlier try is in the list already, so this is another note.
+    const arrived = link.notes.find((note) => note.id === id.current);
+    if (arrived) id.current = null;
+    if (arrived?.text === text.trim()) {
+      setText("");
+      setProblem(null);
+      return;
+    }
     setBusy(true);
     setProblem(null);
     id.current ??= crypto.randomUUID();
@@ -505,7 +513,8 @@ function Reply({ link, onChange }: PartProps) {
       const sent = next.notes.find((note) => note.id === id.current);
       if (sent && sent.text !== text.trim()) next = await editNote(space.id, link.id, sent.id, text);
       onChange(next);
-      setText("");
+      // What was typed meanwhile stays.
+      setText((now) => (now === text ? "" : now));
       id.current = null;
       refresh();
     } catch (err) {

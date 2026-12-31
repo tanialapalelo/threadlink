@@ -14,15 +14,20 @@ export function NewSpace({ className, children }: { className: string; children:
   const [open, setOpen] = useState(false);
   // Closing goes back in history, so the next page opens after it.
   const next = useRef<string | null>(null);
+  const shown = useRef(false);
   return (
     <>
-      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={className}>
+      <button type="button" aria-haspopup="dialog" onClick={() => {
+          shown.current = true;
+          setOpen(true);
+        }} className={className}>
         {children}
       </button>
       {open && (
         <Sheet
           title={t("spaces.new")}
           onClose={() => {
+            shown.current = false;
             setOpen(false);
             if (!next.current) return;
             router.push(next.current);
@@ -31,7 +36,8 @@ export function NewSpace({ className, children }: { className: string; children:
         >
           <Choices
             onChoose={(page) => {
-              next.current = page;
+              // Closed before the answer came: the new space is in the list.
+              if (shown.current) next.current = page;
               refresh();
             }}
           />
