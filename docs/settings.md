@@ -34,6 +34,8 @@ Everything is read from the environment when a program starts. `make dev` fills 
 
 ## Behind the proxy
 
+`deploy/nginx.conf.example` does all of this; [deploy.md](deploy.md) has the steps.
+
 - Send `/api/*` to the API without the `/api` prefix, and everything else to the web app.
 - Set `X-Real-IP` yourself, so a visitor cannot choose it.
 - Do not log the query string of `/share`: it holds the links people share.

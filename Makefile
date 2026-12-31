@@ -18,7 +18,7 @@ check-factory:
 	bash scripts/test-commit-msg.sh
 	bash scripts/test-factory.sh
 	bash scripts/test-dev.sh
-	shellcheck --severity=warning scripts/*.sh .githooks/commit-msg .github/factory/scripts/*.sh
+	shellcheck --severity=warning scripts/*.sh deploy/*.sh .githooks/commit-msg .github/factory/scripts/*.sh
 	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
 check-api: export TEST_DATABASE_URL ?= $(LOCAL_DB)

@@ -1,0 +1,43 @@
+name: Images
+
+# Builds the two images a server runs and puts them on ghcr.io, tagged with the
+# commit. Started by hand, for the newest commit on main.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images
+
+jobs:
+  images:
+    name: Build and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/tanialapalelo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          label="org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          docker build --label "$label" --build-arg "VERSION=$GITHUB_SHA" -t "$REGISTRY/threadlink-api:$GITHUB_SHA" apps/api
+          docker build --label "$label" -t "$REGISTRY/threadlink-web:$GITHUB_SHA" apps/web
+      - name: Publish
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$REGISTRY/threadlink-api:$GITHUB_SHA"
+          docker push "$REGISTRY/threadlink-web:$GITHUB_SHA"
+      - name: What to run on the server
+        run: echo "\`deploy/deploy.sh $GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
