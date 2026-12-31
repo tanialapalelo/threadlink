@@ -8,7 +8,7 @@ GitHub builds the images, the server only downloads them. Everything a server ne
 |---|---|
 | `compose.yml` | The database, the API and the web app. Only nginx can reach them, on the server's own address |
 | `deploy.sh` | Backs up, starts one version and checks that it answers. Also goes back a version |
-| `backup.sh`, `restore-check.sh` | Save the database, and prove that the copy works |
+| `backup.sh`, `restore-check.sh`, `restore.sh` | Save the database, prove that the copy works, and go back to it |
 | `create-user.sh` | Gives the API a database user that is not a superuser. Runs by itself, once |
 | `nginx.conf.example` | The way in |
 
@@ -36,11 +36,7 @@ GitHub builds the images, the server only downloads them. Everything a server ne
 
 ## Backups
 
-`deploy.sh` saves a copy before each update, in `/var/backups/threadlink`. That is on the same server, so it does not replace a nightly backup elsewhere. Add this to the one the server has, or run `backup.sh` every night and copy the file away:
-
-```bash
-docker exec threadlink-live-db-1 pg_dump -U postgres -d threadlink -Fc > threadlink.dump
-```
+`deploy.sh` saves a copy before each update, in `/var/backups/threadlink`, and removes copies older than 14 days. That is on the same server. Before anybody stores anything, also run `deploy/backup.sh` every night and have the folder copied to another place.
 
 Save `stack.env` too: with a new `VAPID_PRIVATE_KEY` everybody has to turn notifications on again.
 
@@ -50,16 +46,14 @@ Check a copy after the first night, and now and then later. It is restored into 
 deploy/restore-check.sh /var/backups/threadlink/<file>
 ```
 
-To really go back to a backup, save the current state first, in case the backup is older than you thought:
+To really go back to a backup:
 
 ```bash
-deploy/backup.sh
-docker stop threadlink-live-api-1
-docker exec threadlink-live-db-1 dropdb -U postgres threadlink
-docker exec threadlink-live-db-1 createdb -U postgres -O threadlink threadlink
-docker exec -i threadlink-live-db-1 pg_restore -U postgres -d threadlink --exit-on-error < <file>
-docker start threadlink-live-api-1
+deploy/restore.sh /var/backups/threadlink/<file>
+deploy/deploy.sh <commit>
 ```
+
+The first command saves the current state too, so a wrong choice can be undone.
 
 ## A new version
 
@@ -68,3 +62,5 @@ Run the Images workflow, then on the server `git pull --ff-only` and `deploy/dep
 ## Back to the version before
 
 `deploy.sh` prints the command. The database stays as it is: the older version leaves tables it does not know alone. That is why migrations only add things, and a column is removed one release after nothing uses it.
+
+One case needs more: a migration that failed halfway. The log then says `Dirty database version`, and no version starts. Restore the copy `deploy.sh` made just before, then deploy the version before.

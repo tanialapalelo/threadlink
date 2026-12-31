@@ -19,5 +19,7 @@ trap 'run dropdb -U postgres --if-exists "$check" >/dev/null 2>&1' EXIT
 run dropdb -U postgres --if-exists "$check" 2>/dev/null
 run createdb -U postgres "$check"
 run pg_restore -U postgres -d "$check" --exit-on-error <"$file"
-echo "in the backup: $(count "$check")"
-echo "live now:      $(count threadlink)"
+saved=$(count "$check")
+live=$(count threadlink)
+echo "in the backup: $saved"
+echo "live now:      $live"

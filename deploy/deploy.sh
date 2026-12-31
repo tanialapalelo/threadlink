@@ -26,6 +26,11 @@ compose config --quiet
 before=$(compose ps --format '{{.Image}}' api)
 before=${before##*:}
 database=$(compose ps --quiet db)
+# There is data, but the database is stopped: the backup needs it running.
+if [[ -z $database ]] && docker volume inspect "${PROJECT:-threadlink-live}_db-data" >/dev/null 2>&1; then
+	compose up -d --wait db
+	database=$(compose ps --quiet db)
+fi
 if [[ -n $database ]]; then
 	DB_CONTAINER=$database "$here/backup.sh"
 fi
