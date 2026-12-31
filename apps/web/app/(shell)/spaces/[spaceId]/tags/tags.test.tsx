@@ -26,4 +26,5 @@ test("the tags can be renamed and deleted, with what that means", async () => {
   expect(screen.getByRole("dialog")).toHaveTextContent("3 links lose this tag. The links stay.");
   fireEvent.click(screen.getByRole("button", { name: "Delete tag" }));
   await waitFor(() => expect(api.calls("DELETE /spaces/s1/tags/t1")).toHaveLength(1));
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
 });

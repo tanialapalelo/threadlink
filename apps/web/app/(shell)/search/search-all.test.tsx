@@ -4,6 +4,7 @@ import { aLink, aPage, json, renderPage, spaceApi, together } from "@/test-helpe
 import { SearchAll } from "./search-all";
 
 vi.mock("next/navigation", () => ({
+  useParams: () => ({}),
   usePathname: () => "/search",
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams("q=kyoto"),

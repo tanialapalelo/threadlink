@@ -27,6 +27,7 @@ import {
   type Link as SharedLink,
   type Note,
 } from "@/lib/links";
+import { focusTitle } from "@/lib/focus";
 import { useLive } from "@/lib/live";
 import { t, type MessageKey } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
@@ -135,6 +136,7 @@ function Detail({ id }: { id: string }) {
             onDelete={async () => {
               await deleteLink(space.id, id);
               refresh();
+              focusTitle();
               router.replace(list, { scroll: false });
             }}
           />
@@ -372,7 +374,7 @@ function TagEditor({ link, onChange, onDone }: PartProps & { onDone: () => void 
 
 function Notes({ link, onChange }: PartProps) {
   return (
-    <section aria-label={t("notes.label")} className="mt-5 border-t border-line pt-4">
+    <section tabIndex={-1} aria-label={t("notes.label")} className="outline-none mt-5 border-t border-line pt-4">
       {link.notes.length === 0 && <p className="text-muted">{t("notes.none")}</p>}
       <ul className="flex flex-col gap-4">
         {link.notes.map((note) => (
@@ -385,6 +387,7 @@ function Notes({ link, onChange }: PartProps) {
 
 function NoteItem({ link, note, onChange }: PartProps & { note: Note }) {
   const { space, refresh } = useSpace();
+  const item = useRef<HTMLLIElement>(null);
   // Null while the note is only shown.
   const [draft, setDraft] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -406,7 +409,7 @@ function NoteItem({ link, note, onChange }: PartProps & { note: Note }) {
   }
 
   return (
-    <li className="flex gap-2.5">
+    <li ref={item} className="flex gap-2.5">
       <Avatar person={note.author} />
       <div className="min-w-0 flex-1">
         <p className="flex min-h-6 items-baseline gap-2 text-caption text-muted">
@@ -465,7 +468,13 @@ function NoteItem({ link, note, onChange }: PartProps & { note: Note }) {
             body={t("notes.delete.body")}
             confirm={t("notes.delete.yes")}
             cancel={t("keep")}
-            onConfirm={() => void apply(() => deleteNote(space.id, link.id, note.id))}
+            onConfirm={() =>
+              void apply(async () => {
+                const next = await deleteNote(space.id, link.id, note.id);
+                item.current?.closest("section")?.focus({ preventScroll: true });
+                return next;
+              })
+            }
             onClose={() => setAsking(false)}
           />
         )}

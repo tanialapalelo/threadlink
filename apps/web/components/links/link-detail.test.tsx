@@ -96,6 +96,7 @@ test("your own note can be changed, and somebody else’s only deleted by the ow
   expect(api.calls(`DELETE ${at}/notes/n1`)).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Delete note" }));
   await waitFor(() => expect(api.calls(`DELETE ${at}/notes/n1`)).toHaveLength(1));
+  await waitFor(() => expect(notes).toHaveFocus());
 });
 
 test("tags are added and removed in place", async () => {

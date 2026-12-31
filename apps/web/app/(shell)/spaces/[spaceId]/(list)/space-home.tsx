@@ -3,7 +3,7 @@
 import { Search, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Avatars } from "@/components/avatar";
 import { ButtonLink } from "@/components/button";
 import { iconShape } from "@/components/icon-button";
@@ -15,6 +15,7 @@ import { Invite, InviteStrip } from "@/components/spaces/invite";
 import { NotesList } from "@/components/spaces/notes-list";
 import { bar } from "@/components/shell/page";
 import { StaleBanner } from "@/components/stale-banner";
+import { focusTitle } from "@/lib/focus";
 import { t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { useRecentNotes } from "@/lib/use-links";
@@ -24,7 +25,19 @@ import { useRecentNotes } from "@/lib/use-links";
 // on a phone it covers the page.
 export function SpaceHome({ children }: { children: ReactNode }) {
   const { space } = useSpace();
-  const open = Boolean(useParams().linkId);
+  const { linkId } = useParams();
+  const open = Boolean(linkId);
+  const list = useRef<HTMLDivElement>(null);
+  const last = useRef(linkId);
+  useEffect(() => {
+    const closed = !linkId && last.current;
+    last.current = linkId;
+    // The panel took the focus with it: back to the link it showed.
+    if (!closed || document.activeElement !== document.body) return;
+    const link = list.current?.querySelector<HTMLElement>(`a[href*="/links/${closed}"]`);
+    if (link) link.focus();
+    else focusTitle();
+  }, [linkId]);
   const filters = readFilters(useSearchParams());
   const alone = space.members.length === 1;
   return (
@@ -33,7 +46,7 @@ export function SpaceHome({ children }: { children: ReactNode }) {
         <TopBar />
         <StaleBanner />
         <FilterRow filters={filters} />
-        <div className="@container min-h-0 flex-1 px-4 pt-1 pb-6 desk:overflow-y-auto desk:px-6 desk:pb-10">
+        <div ref={list} className="@container min-h-0 flex-1 px-4 pt-1 pb-6 desk:overflow-y-auto desk:px-6 desk:pb-10">
           {alone && !spaceQuery(filters) && <InviteStrip />}
           <SpaceLinks filters={filters} />
         </div>
@@ -57,7 +70,7 @@ function TopBar() {
   const members = `/spaces/${space.id}/members`;
   return (
     <header className={bar}>
-      <h1 className="min-w-0 truncate text-title font-semibold">{space.name}</h1>
+      <h1 tabIndex={-1} className="outline-none min-w-0 truncate text-title font-semibold">{space.name}</h1>
       <Link
         href={members}
         className="flex min-h-11 shrink-0 items-center rounded-control px-1 max-desk:ml-auto desk:min-h-9"

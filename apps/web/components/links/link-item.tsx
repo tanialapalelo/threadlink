@@ -2,7 +2,7 @@
 
 import { MessageSquare } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
 import type { Link as SharedLink } from "@/lib/links";
@@ -35,6 +35,8 @@ const item =
 
 function Title({ link, href, words = [] }: Pick<Props, "link" | "href" | "words">) {
   const pathname = usePathname();
+  // From one open link to the next is one step, so Close still leads to the list.
+  const beside = Boolean(useParams().linkId);
   return (
     <>
       {link.unseen && (
@@ -43,7 +45,8 @@ function Title({ link, href, words = [] }: Pick<Props, "link" | "href" | "words"
       <Link
         href={href}
         scroll={false}
-        onClick={leftList}
+        replace={beside}
+        onClick={beside ? undefined : leftList}
         aria-current={pathname.endsWith(`/${link.id}`) ? "page" : undefined}
         className="outline-none after:absolute after:inset-0"
       >

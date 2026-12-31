@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/sheet";
 import { Page } from "@/components/shell/page";
 import { ApiError } from "@/lib/api";
 import { deleteTag, renameTag, type TagCount } from "@/lib/links";
+import { focusTitle } from "@/lib/focus";
 import { linkCount, t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { useTags } from "@/lib/use-links";
@@ -78,6 +79,7 @@ function TagItem({ tag }: { tag: TagCount }) {
     setBusy(true);
     try {
       await deleteTag(space.id, tag.id);
+      focusTitle();
       refresh();
     } catch {
       setProblem(t("error.retry"));

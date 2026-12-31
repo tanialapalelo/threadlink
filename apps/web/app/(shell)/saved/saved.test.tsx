@@ -5,6 +5,7 @@ import { Saved, withRemoved } from "./saved";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), back: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useParams: () => ({}),
   usePathname: () => "/saved",
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),

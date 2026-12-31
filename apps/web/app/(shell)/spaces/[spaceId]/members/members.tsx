@@ -10,6 +10,7 @@ import { InvitePanel } from "@/components/spaces/invite";
 import { MemberList } from "@/components/spaces/member-list";
 import { TextField } from "@/components/text-field";
 import { ApiError } from "@/lib/api";
+import { focusTitle } from "@/lib/focus";
 import { t } from "@/lib/messages";
 import { useSpace } from "@/lib/space-context";
 import { firstName, isOwner, removeMember, renameSpace, SPACE_NAME_MAX, type Member } from "@/lib/spaces";
@@ -58,7 +59,9 @@ function Remove({ member }: { member: Member }) {
   async function remove() {
     setState("busy");
     try {
-      setSpace(await removeMember(space.id, member.id));
+      const next = await removeMember(space.id, member.id);
+      focusTitle();
+      setSpace(next);
     } catch (err) {
       // Left already, or this person is not the owner anymore.
       if (err instanceof ApiError && err.kind === "refused") refresh();
